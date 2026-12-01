@@ -1,0 +1,13 @@
+[package]
+name = "cmm-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP server (stdio JSON-RPC 2.0), HTTP bridge, and harness auto-configurator for Claude Code, Codex, T3 Code, Antigravity, and Cursor"
+
+[dependencies]
+cmm-core = { workspace = true }
+cmm-memory = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

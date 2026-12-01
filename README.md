@@ -1,0 +1,246 @@
+# `cmm-rs` — Continuous Memory Machines in Rust
+
+**Plug-and-play continuous memory for AI coding harnesses (Claude Code, Codex CLI, T3 Code, Google Antigravity, Cursor, Windsurf) and Rust applications — powered by an optimized AVX2+FMA implementation and research extension of Sakana AI's *Continuous Memory Machine (CMM)* & *Plastic CTM*.**
+
+[![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
+[![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg)](#license)
+[![MCP](https://img.shields.io/badge/MCP-2024--11--05-green.svg)](#plug-and-play-harness-setup)
+
+---
+
+## Why `cmm-rs`?
+
+Based on Sakana AI's *"From Continuous Thought to Continuous Memory"* (2026) — [Blog](https://pub.sakana.ai/cmm), [CMM Paper (arXiv:2610.07907)](https://arxiv.org/abs/2610.07907), and [Plastic CTM Paper (TMLR)](https://openreview.net/forum?id=8z0trg6tku) — `cmm-rs` implements **all** core architectures in pure, zero-C-dependency Rust and introduces **Plastic-CMM (`pCMM`)**, unifying both research branches into a single production-ready memory engine:
+
+| Feature | CTM (2025) | CMM (2026) | Plastic CTM (2026) | **Plastic-CMM (`cmm-rs`)** |
+|---|:---:|:---:|:---:|:---:|
+| Neuron-Level Models (per-neuron temporal MLPs $g_i$) | Yes | Yes | Yes | **Yes** |
+| Exponential-Decay Synchronization ($S^t$) | Yes | Yes | Yes | **Yes** |
+| Separate Matrix-Valued STM ($A^t$) & Persistent LTM ($B^t$) | — | Yes | — | **Yes** |
+| Shared Memory Transformer + Sink Token ($s$) | — | Yes | — | **Yes** |
+| Synchronization-Driven Fast-Weight Plastic Synapses ($P^t$) | — | — | Yes | **Yes** |
+| **Surprise-Modulated Plasticity** (novelty-scaled fast weights) | — | — | — | **Yes (New)** |
+| **Sink-Gated Consolidation & Salience-Weighted LTM Protection** | — | — | — | **Yes (New)** |
+| **Plug-and-Play MCP Server + HTTP Bridge + Harness Auto-Init** | — | — | — | **Yes (New)** |
+
+### Key Quality-of-Life Features
+- **Zero API keys, zero model downloads, zero Python runtime required**: built-in code-aware hybrid embedder (splits `snake_case`/`camelCase`, bigrams, char trigrams) + pluggable `Embedder` trait.
+- **Automatic contradiction superseding**: updating a preference or decision (e.g. migrating `npm` -> `bun` or `Postgres 15` -> `17`) automatically supersedes the stale record so agents never hallucinate outdated conventions.
+- **Project-scoped namespaces + `global` preferences**: project memories stay isolated while global user preferences apply everywhere.
+- **Interpretable live telemetry**: inspect `stm_to_ltm`, `ltm_to_stm`, `stm_to_sink`, `ltm_to_ltm`, `surprise`, and `plasticity_ratio` (`||P^t||_F / ||W||_F`) at any time.
+- **Blazing-fast AVX2+FMA Rust**: up to **10.8× GEMV speedup**, **~122 µs** per `Plastic-CMM` neural step (`D=64`), and **~88 µs** median agent recall.
+
+---
+
+## 30-Second Quickstart
+
+### 1. Build Optimized Binary
+
+```bash
+git clone https://github.com/dylanler/cmm-rs.git
+cd cmm-rs
+RUSTFLAGS="-C target-cpu=native" cargo build --release --bin cmm
+# Optional: install `cmm` onto your PATH
+RUSTFLAGS="-C target-cpu=native" cargo install --path crates/cmm-cli
+```
+
+### 2. One-Command Plug-and-Play Harness Setup
+
+`cmm init <harness> --apply` automatically generates and safely merges the MCP server config without overwriting your existing MCP servers:
+
+```bash
+# Claude Code (project .mcp.json or global ~/.claude.json)
+cmm init claude-code --project --apply
+# Or via Claude CLI:
+claude mcp add cmm -- cmm serve --stdio
+
+# OpenAI Codex CLI (~/.codex/config.toml)
+cmm init codex --apply
+
+# T3 Code (.t3code/mcp.json)
+cmm init t3-code --apply
+
+# Google Antigravity (~/.gemini/antigravity/mcp_config.json)
+cmm init antigravity --apply
+
+# Cursor / Windsurf / All supported harnesses at once
+cmm init cursor --apply
+cmm init all          # dry-run preview for every harness
+```
+
+### 3. Use Directly from CLI or HTTP Bridge
+
+```bash
+# Store memories
+cmm remember "Migrated webapp package manager from npm to bun" \
+  --namespace webapp --kind preference --key pkg_mgr --importance 0.95
+
+# Recall relevant context
+cmm recall "which package manager should I use?" --namespace webapp --top-k 5
+
+# Trigger sleep-like LTM consolidation
+cmm consolidate --ticks 3
+
+# Inspect interpretable CMM attention & plasticity telemetry
+cmm telemetry
+
+# Optional: start local HTTP JSON bridge for custom harnesses
+cmm serve --http 127.0.0.1:7331
+```
+
+---
+
+## Plug-and-Play Harness Setup
+
+### MCP Tools Exposed (`cmm serve --stdio`)
+
+| MCP Tool | Purpose |
+|---|---|
+| `memory_remember` | Store facts, preferences, decisions, code context, or bug fixes into Plastic-CMM (auto STM/LTM gating + key superseding) |
+| `memory_recall` | Hybrid semantic + lexical + neural synchronization recall with recall-driven reinforcement |
+| `memory_consolidate` | Sleep-like LTM self-organization pass & STM-to-LTM promotion |
+| `memory_telemetry` | Live interpretable attention weights (`stm_to_ltm`, `stm_to_sink`, `ltm_to_ltm`), `surprise`, and `plasticity_ratio` |
+| `memory_inspect` | List active memories filtered by namespace |
+| `memory_forget` | Remove a specific memory by ID |
+| `memory_reset` | Reset neural state (and optionally clear stored records) |
+
+**MCP Resources**: `cmm://memory/summary` (compact LTM context) and `cmm://memory/telemetry` (live JSON diagnostics).
+
+### Embedding as a Rust Library
+
+```rust
+use cmm_core::{CmmConfig, PlasticCmmCell};
+use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
+
+fn main() {
+    // 1. High-level Continuous Agent Memory Engine
+    let mut engine = ContinuousMemoryEngine::default_agent();
+    engine.remember(RememberRequest {
+        content: "Always run cargo clippy --all-targets before pushing".into(),
+        namespace: "my-repo".into(),
+        kind: MemoryKind::Preference,
+        key: Some("lint_cmd".into()),
+        tags: vec!["rust".into(), "ci".into()],
+        importance: 0.9,
+    });
+    let hits = engine.recall("lint check before git push", Some("my-repo"), 3, false);
+    println!("Top match: {} (score={:.3})", hits[0].content, hits[0].score);
+
+    // 2. Low-level Neural Plastic-CMM Cell (for ML / RL / sequence modeling)
+    let mut cell = PlasticCmmCell::new(CmmConfig::compact(32));
+    let out = cell.step(&vec![0.1f32; 32]);
+    println!(
+        "STM->LTM={:.3} STM->Sink={:.3} Plasticity={:.3}",
+        out.telemetry.attention.stm_to_ltm,
+        out.telemetry.attention.stm_to_sink,
+        out.telemetry.plasticity_ratio,
+    );
+}
+```
+
+---
+
+## Evaluation Results & Benchmarks
+
+Reproduce every number and chart below in ~10 seconds:
+
+```bash
+RUSTFLAGS="-C target-cpu=native" cargo run --release --bin cmm-eval
+python3 scripts/plot_evals.py
+```
+
+### 1. Delayed Recall Across Distractor Horizons (3 Seeds, Mean ± SD)
+
+Tests whether persistent LTM + plasticity preserves early information across long distractor horizons (`H = 8, 16, 32, 48`; random chance = 12.5%).
+
+![Delayed Recall Horizon Scaling](docs/charts/01_delayed_recall_horizon.png)
+
+| Architecture | H = 8 (%) | H = 16 (%) | H = 32 (%) | H = 48 (%) |
+|---|---:|---:|---:|---:|
+| **Plastic-CMM (Ours)** | 95.0 ± 4.9 | 88.3 ± 10.3 | **83.3 ± 13.0** | **86.1 ± 14.2** |
+| CMM (Sakana AI) | **99.4 ± 0.8** | 88.3 ± 6.8 | 74.4 ± 10.3 | 82.8 ± 7.0 |
+| LSTM (LayerNorm) | **99.4 ± 0.8** | **88.9 ± 6.3** | 65.0 ± 11.8 | 53.3 ± 15.5 |
+| Plastic-CTM (Sakana AI) | 72.2 ± 10.2 | 35.6 ± 12.3 | 24.4 ± 3.4 | 22.2 ± 3.1 |
+| CTM (Sakana AI) | 66.7 ± 8.9 | 33.3 ± 7.1 | 18.9 ± 7.7 | 14.4 ± 5.5 |
+| CMM-STM (Ablation, No LTM) | 62.2 ± 11.3 | 25.6 ± 6.1 | 15.0 ± 1.4 | 16.7 ± 2.7 |
+
+### 2. Continual Learning & Plasticity-Disabled Ablation
+
+Replicates the Sequential Split-Task evaluation (Figure 18 of the Plastic CTM paper): disabling plasticity at inference time causes a **-25.0% Set A retention drop** in `Plastic-CTM`, while dual STM/LTM + sink-gated protection in `Plastic-CMM` achieves **100% Set A retention**.
+
+![Continual Learning & Plasticity Ablation](docs/charts/02_continual_plasticity_ablation.png)
+
+| Architecture | Variant | Set A Immediate (%) | Set A Retention (%) | Set B Accuracy (%) |
+|---|---|---:|---:|---:|
+| CTM | Baseline (No LTM / No Plasticity) | 100.0 | 73.3 | 53.3 |
+| CMM | Dual STM/LTM | 100.0 | **100.0** | **81.7** |
+| Plastic-CTM | Plasticity ON | 100.0 | 95.0 | 70.0 |
+| Plastic-CTM | Plasticity OFF (Ablation) | 98.3 | 70.0 (**-25.0**) | 71.7 |
+| **Plastic-CMM (Ours)** | **Full (Plasticity + Sink-Gated LTM)** | **100.0** | **100.0** | 71.7 |
+| Plastic-CMM | Plasticity OFF (Ablation) | 100.0 | 100.0 | 68.3 |
+
+### 3. Multi-Session Coding Agent Harness Memory Benchmark (100+ Turns)
+
+Evaluates needle-in-a-haystack recall, preference retention, contradiction superseding (`npm` -> `bun`, `Postgres 15` -> `17`, `REST` -> `gRPC`), and namespace isolation across 100+ turns of realistic coding chatter.
+
+![Multi-Session Coding Agent Memory Benchmark](docs/charts/03_agent_memory_benchmark.png)
+
+| Memory System | Recall@1 (%) | Recall@3 (%) | MRR | Contradiction Resolution (%) | Avg Recall (µs) |
+|---|---:|---:|---:|---:|---:|
+| Sliding Window (Last 16 Turns) | 0.0 | 0.0 | 0.000 | 0.0 | 15.8 |
+| Flat Vector Cosine Store | 50.0 | 70.0 | 0.583 | 33.3 | 9.3 |
+| Flat Lexical Store | 70.0 | 100.0 | 0.850 | 33.3 | 85.1 |
+| **Plastic-CMM (`cmm-rs`)** | **90.0** | **100.0** | **0.950** | **100.0** | **90.4** |
+
+### 4. Interpretable Attention & Surprise Telemetry
+
+Mirrors Figure 12 of the CMM paper: `Plastic-CMM` exposes live attention routing (`STM -> LTM`, `LTM -> STM`, `LTM -> LTM`, `STM -> Sink`) alongside online prediction surprise and fast-weight plasticity norm.
+
+![Interpretable Attention Telemetry](docs/charts/04_attention_telemetry.png)
+
+### 5. Rust AVX2+FMA SIMD Optimization & Latency Scaling
+
+Measured on a single x86_64 AVX2+FMA core (`--release`, LTO fat, `target-cpu=native`).
+
+![Rust AVX2+FMA SIMD Speedup and Latency](docs/charts/05_rust_performance_simd.png)
+
+| Benchmark | Metric | Result |
+|---|---|---|
+| Explicit AVX2+FMA GEMV (`D=64`) | Speedup vs naive loop | **10.84×** (222 ns vs 2,218 ns) |
+| Explicit AVX2+FMA GEMV (`D=256`) | Speedup vs naive loop | **9.84×** (3.8 µs vs 37.5 µs) |
+| `Plastic-CMM` Neural Step (`D=32`) | Latency / Throughput | **63.3 µs/step** (~15,810 steps/sec) |
+| `Plastic-CMM` Neural Step (`D=64`) | Latency / Throughput | **121.9 µs/step** (~8,202 steps/sec) |
+| Agent `remember()` (50–1,000 memories) | Median (p50) Latency | **140–156 µs** (constant $O(1)$ neural step) |
+| Agent `recall()` (50 / 200 / 1,000 memories) | Median (p50) Latency | **88 µs / 284 µs / 1.51 ms** |
+
+---
+
+## Workspace Architecture
+
+```text
+cmm-rs/
+├── crates/
+│   ├── cmm-core/     # Zero-C-dep SIMD math, NLMs, Synchronization, Memory Transformer,
+│   │                 # LSTM, CTM, CMM, Plastic-CTM, and unified Plastic-CMM
+│   ├── cmm-memory/   # ContinuousMemoryEngine, code-aware LocalHybridEmbedder,
+│   │                 # sink-gated consolidation, contradiction superseding, atomic persistence
+│   ├── cmm-mcp/      # MCP JSON-RPC 2.0 stdio server, local HTTP bridge, harness auto-init
+│   ├── cmm-cli/      # `cmm` CLI binary
+│   └── cmm-eval/     # `cmm-eval` reproducible research + agentic + SIMD benchmark suite
+├── scripts/
+│   └── plot_evals.py # Generates publication-grade charts from eval_results/results.json
+├── docs/charts/      # Evaluation PNG charts
+└── eval_results/     # Raw JSON benchmark outputs
+```
+
+---
+
+## References
+
+1. Ciaran Regan, Kai Arulkumaran, Luke Darlow, Stefania Druga, Sebastian Risi, Llion Jones. *Continuous Memory Machines.* NeurIPS 2026 PALM Workshop. [arXiv:2610.07907](https://arxiv.org/abs/2610.07907)
+2. Ciaran Regan, Kai Arulkumaran, Sebastian Risi, Llion Jones. *Differentiable Plastic Recurrent Neural Networks: A Systematic Evaluation.* TMLR 2026. [OpenReview](https://openreview.net/forum?id=8z0trg6tku)
+3. Sakana AI Blog. *From Continuous Thought to Continuous Memory.* [pub.sakana.ai/cmm](https://pub.sakana.ai/cmm)
+
+## License
+
+Dual-licensed under **MIT** or **Apache-2.0**, at your option.

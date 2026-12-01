@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cmm-core",
+    "crates/cmm-memory",
+    "crates/cmm-mcp",
+    "crates/cmm-cli",
+    "crates/cmm-eval",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dylanler/cmm-rs"
+keywords = ["memory", "cmm", "ctm", "mcp", "ai-agents"]
+categories = ["science", "algorithms", "command-line-utilities"]
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+thiserror = "2.0"
+cmm-core = { path = "crates/cmm-core" }
+cmm-memory = { path = "crates/cmm-memory" }
+cmm-mcp = { path = "crates/cmm-mcp" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

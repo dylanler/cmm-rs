@@ -1,0 +1,230 @@
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+use cmm_mcp::{apply_config, generate_config, run_http_server, Harness, McpServer};
+use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
+
+#[derive(Parser)]
+#[command(
+    name = "cmm",
+    version,
+    about = "Continuous Memory Machine (Plastic-CMM) — plug-and-play Rust memory engine for AI coding harnesses"
+)]
+struct Cli {
+    /// Path to persistent memory store JSON file
+    #[arg(long, global = true, default_value_t = default_store_path())]
+    store: String,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Start the MCP server (stdio) or local HTTP JSON bridge
+    Serve {
+        /// Run MCP JSON-RPC 2.0 server over stdio (for Claude Code, Codex, T3 Code, Antigravity, Cursor)
+        #[arg(long)]
+        stdio: bool,
+        /// Run local HTTP JSON server on the given bind address (e.g. 127.0.0.1:7331)
+        #[arg(long)]
+        http: Option<String>,
+    },
+    /// Generate or install plug-and-play config for a coding harness
+    Init {
+        /// Harness name: claude-code | codex | t3-code | antigravity | cursor | windsurf | generic | all
+        harness: String,
+        /// Write/merge the config directly into the harness config file
+        #[arg(long)]
+        apply: bool,
+        /// Use project-scoped config path (e.g. .mcp.json) when supported
+        #[arg(long)]
+        project: bool,
+    },
+    /// Store a memory record into Plastic-CMM
+    Remember {
+        content: String,
+        #[arg(long, default_value = "default")]
+        namespace: String,
+        #[arg(long, default_value = "fact")]
+        kind: String,
+        #[arg(long)]
+        key: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        tags: Vec<String>,
+        #[arg(long, default_value_t = 0.7)]
+        importance: f32,
+    },
+    /// Recall top-k relevant memories
+    Recall {
+        query: String,
+        #[arg(long)]
+        namespace: Option<String>,
+        #[arg(long, default_value_t = 5)]
+        top_k: usize,
+        #[arg(long)]
+        include_superseded: bool,
+    },
+    /// Run a sleep-like LTM consolidation pass
+    Consolidate {
+        #[arg(long, default_value_t = 3)]
+        ticks: usize,
+    },
+    /// Inspect live Plastic-CMM attention & plasticity telemetry
+    Telemetry,
+    /// List active memories
+    Inspect {
+        #[arg(long)]
+        namespace: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Delete a memory by ID
+    Forget { id: String },
+}
+
+fn default_store_path() -> String {
+    if let Ok(home) = std::env::var("HOME") {
+        format!("{home}/.cmm-rs/memory.json")
+    } else {
+        ".cmm-rs/memory.json".to_string()
+    }
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let store_path = PathBuf::from(&cli.store);
+
+    match cli.command {
+        Commands::Serve { stdio, http } => {
+            if let Some(addr) = http {
+                if let Err(e) = run_http_server(&addr, store_path) {
+                    eprintln!("HTTP server error: {e}");
+                    std::process::exit(1);
+                }
+            } else if stdio || true {
+                let mut srv = McpServer::open(store_path).unwrap_or_else(|e| {
+                    eprintln!("Failed to open memory store: {e}");
+                    std::process::exit(1);
+                });
+                if let Err(e) = srv.run_stdio() {
+                    eprintln!("MCP stdio error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Init {
+            harness,
+            apply,
+            project,
+        } => {
+            let bin = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.to_str().map(|s| s.to_string()))
+                .unwrap_or_else(|| "cmm".to_string());
+
+            let targets: Vec<Harness> = if harness.eq_ignore_ascii_case("all") {
+                vec![
+                    Harness::ClaudeCode,
+                    Harness::Codex,
+                    Harness::T3Code,
+                    Harness::Antigravity,
+                    Harness::Cursor,
+                    Harness::Windsurf,
+                ]
+            } else if let Some(h) = Harness::from_name(&harness) {
+                vec![h]
+            } else {
+                eprintln!(
+                    "Unknown harness '{harness}'. Supported: claude-code, codex, t3-code, antigravity, cursor, windsurf, generic, all"
+                );
+                std::process::exit(1);
+            };
+
+            for h in targets {
+                let gen = generate_config(h, &bin, &cli.store, project);
+                println!("=== {} ({}) ===", h.display_name(), gen.target_path.display());
+                println!("{}", gen.content);
+                println!("Note: {}", gen.notes);
+                if apply {
+                    match apply_config(&gen) {
+                        Ok(()) => println!("Installed -> {}\n", gen.target_path.display()),
+                        Err(e) => eprintln!("Failed to install: {e}\n"),
+                    }
+                } else {
+                    println!("(Dry run — pass --apply to write automatically)\n");
+                }
+            }
+        }
+        Commands::Remember {
+            content,
+            namespace,
+            kind,
+            key,
+            tags,
+            importance,
+        } => {
+            let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            let outcome = eng.remember(RememberRequest {
+                content,
+                namespace,
+                kind: MemoryKind::from_str_lossy(&kind),
+                key,
+                tags,
+                importance,
+            });
+            eng.save(&store_path).unwrap();
+            println!("{}", serde_json::to_string_pretty(&outcome).unwrap());
+        }
+        Commands::Recall {
+            query,
+            namespace,
+            top_k,
+            include_superseded,
+        } => {
+            let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            let matches = eng.recall(&query, namespace.as_deref(), top_k, include_superseded);
+            eng.save(&store_path).unwrap();
+            println!("{}", serde_json::to_string_pretty(&matches).unwrap());
+        }
+        Commands::Consolidate { ticks } => {
+            let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            let promoted = eng.consolidate(ticks);
+            eng.save(&store_path).unwrap();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "promoted_to_ltm": promoted,
+                    "telemetry": eng.last_telemetry
+                }))
+                .unwrap()
+            );
+        }
+        Commands::Telemetry => {
+            let eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            println!("{}", serde_json::to_string_pretty(&eng.stats()).unwrap());
+        }
+        Commands::Inspect { namespace, limit } => {
+            let eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            for r in eng
+                .records
+                .iter()
+                .rev()
+                .filter(|r| r.superseded_by.is_none())
+                .filter(|r| namespace.as_deref().map_or(true, |ns| r.namespace == ns))
+                .take(limit)
+            {
+                println!(
+                    "[{} | {:?} | {:?} | recalls={}] {}",
+                    r.id, r.tier, r.kind, r.recall_count, r.content
+                );
+            }
+        }
+        Commands::Forget { id } => {
+            let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            let removed = eng.forget(&id);
+            eng.save(&store_path).unwrap();
+            println!("{{\"id\": \"{id}\", \"removed\": {removed}}}");
+        }
+    }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "cmm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Optimized Rust implementation of Continuous Memory Machines (CMM), Plastic CTM, and Unified Plastic-CMM"
+
+[dependencies]
+serde = { workspace = true }

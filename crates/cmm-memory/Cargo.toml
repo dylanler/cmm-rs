@@ -1,0 +1,12 @@
+[package]
+name = "cmm-memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Plug-and-play continuous agent memory engine powered by Plastic-CMM"
+
+[dependencies]
+cmm-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
