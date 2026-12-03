@@ -187,4 +187,71 @@ fig.tight_layout()
 fig.savefig(OUT / "05_rust_performance_simd.png", dpi=180, bbox_inches="tight")
 plt.close(fig)
 
-print("Generated 5 charts in", OUT)
+# 6. Adversarial 500-Turn Stress Test & CPU vs GPU Compute Benchmark
+adv = DATA.get("adversarial_stress_bench", [])
+gpub = DATA.get("gpu_compute_bench", [])
+if adv:
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.5, 5.0), dpi=180)
+    names = [
+        r["system"]
+        .replace(" (Last 32)", "\n(Last 32)")
+        .replace(" (No CLS/Supersede)", "\n(No CLS/Supersede)")
+        .replace(" (cmm-rs)", "\n(cmm-rs)")
+        for r in adv
+    ]
+    x = np.arange(len(adv))
+    w = 0.25
+    r1 = [r["overall_r1"] for r in adv]
+    ch = [r["chained_update_acc"] for r in adv]
+    iso = [r["cross_ns_isolation"] for r in adv]
+
+    ax1.bar(x - w, r1, w, label="Overall R@1 (%)", color="#38bdf8")
+    ax1.bar(x, ch, w, label="Chained v1→v2→v3 (%)", color="#a78bfa")
+    ax1.bar(x + w, iso, w, label="4-NS Isolation (%)", color="#34d399")
+    for idx in range(len(adv)):
+        ax1.text(idx - w, r1[idx] + 2, f"{r1[idx]:.0f}", ha="center", fontsize=8, fontweight="bold")
+        ax1.text(idx, ch[idx] + 2, f"{ch[idx]:.0f}", ha="center", fontsize=8)
+        ax1.text(idx + w, iso[idx] + 2, f"{iso[idx]:.0f}", ha="center", fontsize=8)
+    ax1.set_title("500-Turn Adversarial Stress Test (Chained Updates + Poisoned Noise)")
+    ax1.set_ylabel("Accuracy (%)")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(names, fontsize=8)
+    ax1.set_ylim(0, 118)
+    ax1.grid(True, axis="y")
+    ax1.legend(loc="upper left", fontsize=8.5, frameon=True)
+
+    if gpub:
+        wlabels = [r["workload"].replace(" ", "\n") for r in gpub]
+        xg = np.arange(len(gpub))
+        wg = 0.34
+        cpu_ms = [r["cpu_ms"] for r in gpub]
+        gpu_ms = [r["gpu_ms"] for r in gpub]
+        gpu_active = any(r["gpu_active"] for r in gpub)
+        gpu_lbl = "wgpu GPU" if gpu_active else "CPU Fallback (No GPU)"
+        ax2.bar(xg - wg / 2, cpu_ms, wg, label="CPU (AVX2+FMA)", color="#60a5fa")
+        ax2.bar(xg + wg / 2, gpu_ms, wg, label=gpu_lbl, color="#f472b6" if gpu_active else "#94a3b8")
+        for idx, r in enumerate(gpub):
+            top = max(cpu_ms[idx], gpu_ms[idx])
+            ax2.text(
+                idx,
+                top * 1.04 + 0.05,
+                f"{r['speedup']:.2f}×",
+                ha="center",
+                fontsize=9,
+                fontweight="bold",
+                color="#34d399" if r["speedup"] > 1.05 else "#e2e8f0",
+            )
+        title_suffix = gpub[0]["gpu_backend"].split("+")[0].strip() if gpu_active else "CPU Fallback"
+        ax2.set_title(f"Large-Scale Compute: CPU vs {title_suffix}")
+        ax2.set_ylabel("Latency (ms, lower is better)")
+        ax2.set_xticks(xg)
+        ax2.set_xticklabels(wlabels, fontsize=8.5)
+        ax2.set_ylim(0, max(max(cpu_ms), max(gpu_ms)) * 1.24)
+        ax2.grid(True, axis="y")
+        ax2.legend(loc="upper left", fontsize=8.5, frameon=True)
+
+    fig.tight_layout()
+    fig.savefig(OUT / "06_adversarial_stress_and_gpu.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+print("Generated 6 charts in", OUT)

@@ -303,7 +303,7 @@
       "mrr": 0.0,
       "contradiction_acc": 0.0,
       "namespace_isolation": 0.0,
-      "avg_recall_us": 17.6974
+      "avg_recall_us": 17.890700000000002
     },
     {
       "system": "Flat Lexical Store",
@@ -312,7 +312,7 @@
       "mrr": 0.85,
       "contradiction_acc": 33.333333333333336,
       "namespace_isolation": 66.66666666666667,
-      "avg_recall_us": 112.2228
+      "avg_recall_us": 107.8925
     },
     {
       "system": "Flat Vector Store",
@@ -321,7 +321,7 @@
       "mrr": 0.5833333333333333,
       "contradiction_acc": 33.333333333333336,
       "namespace_isolation": 33.333333333333336,
-      "avg_recall_us": 8.0111
+      "avg_recall_us": 7.701400000000001
     },
     {
       "system": "Plastic-CMM (cmm-rs)",
@@ -330,118 +330,212 @@
       "mrr": 0.95,
       "contradiction_acc": 100.0,
       "namespace_isolation": 66.66666666666667,
-      "avg_recall_us": 30.5888
+      "avg_recall_us": 30.934499999999996
+    }
+  ],
+  "adversarial_stress_bench": [
+    {
+      "system": "Sliding Window (Last 32)",
+      "overall_r1": 8.333333333333334,
+      "overall_r3": 8.333333333333334,
+      "mrr": 0.08333333333333333,
+      "chained_update_acc": 0.0,
+      "adversarial_noise_acc": 0.0,
+      "cross_ns_isolation": 25.0,
+      "avg_recall_us": 48.34316666666667
+    },
+    {
+      "system": "Flat Vector Store",
+      "overall_r1": 33.333333333333336,
+      "overall_r3": 41.666666666666664,
+      "mrr": 0.375,
+      "chained_update_acc": 0.0,
+      "adversarial_noise_acc": 100.0,
+      "cross_ns_isolation": 25.0,
+      "avg_recall_us": 35.590333333333334
+    },
+    {
+      "system": "Flat Lexical Store",
+      "overall_r1": 50.0,
+      "overall_r3": 91.66666666666667,
+      "mrr": 0.6666666666666666,
+      "chained_update_acc": 0.0,
+      "adversarial_noise_acc": 100.0,
+      "cross_ns_isolation": 75.0,
+      "avg_recall_us": 768.0245833333333
+    },
+    {
+      "system": "Flat Hybrid (No CLS/Supersede)",
+      "overall_r1": 41.666666666666664,
+      "overall_r3": 83.33333333333333,
+      "mrr": 0.5972222222222222,
+      "chained_update_acc": 0.0,
+      "adversarial_noise_acc": 100.0,
+      "cross_ns_isolation": 50.0,
+      "avg_recall_us": 772.6188333333333
+    },
+    {
+      "system": "Plastic-CMM (cmm-rs)",
+      "overall_r1": 100.0,
+      "overall_r3": 100.0,
+      "mrr": 1.0,
+      "chained_update_acc": 100.0,
+      "adversarial_noise_acc": 100.0,
+      "cross_ns_isolation": 100.0,
+      "avg_recall_us": 75.69683333333333
     }
   ],
   "gemv_bench": [
     {
       "dim": 32,
-      "naive_ns": 544.03505,
-      "optimized_ns": 63.3105,
-      "speedup": 8.593125153015691
+      "naive_ns": 533.98155,
+      "optimized_ns": 63.61445,
+      "speedup": 8.394029186764957
     },
     {
       "dim": 64,
-      "naive_ns": 2124.338,
-      "optimized_ns": 170.5145,
-      "speedup": 12.458400898457317
+      "naive_ns": 2106.888,
+      "optimized_ns": 161.34275,
+      "speedup": 13.05846094726909
     },
     {
       "dim": 128,
-      "naive_ns": 8383.096,
-      "optimized_ns": 788.481,
-      "speedup": 10.631956889259222
+      "naive_ns": 8304.4286,
+      "optimized_ns": 818.593,
+      "speedup": 10.144758872846458
     },
     {
       "dim": 256,
-      "naive_ns": 35463.5108,
-      "optimized_ns": 2206.605,
-      "speedup": 16.071526530575248
+      "naive_ns": 35152.578,
+      "optimized_ns": 2989.2122,
+      "speedup": 11.759813505377773
     }
   ],
   "cell_perf_bench": [
     {
       "architecture": "LSTM",
       "dim": 32,
-      "us_per_step": 1.638298,
-      "steps_per_sec": 610389.5628267872
+      "us_per_step": 1.6180940000000001,
+      "steps_per_sec": 618011.0673421939
     },
     {
       "architecture": "CTM",
       "dim": 32,
-      "us_per_step": 2.1776799999999996,
-      "steps_per_sec": 459204.2908048933
+      "us_per_step": 2.156029,
+      "steps_per_sec": 463815.6536855488
     },
     {
       "architecture": "CMM",
       "dim": 32,
-      "us_per_step": 35.334970999999996,
-      "steps_per_sec": 28300.57508749618
+      "us_per_step": 34.913689,
+      "steps_per_sec": 28642.060711487695
     },
     {
       "architecture": "Plastic-CTM",
       "dim": 32,
-      "us_per_step": 3.4133940000000003,
-      "steps_per_sec": 292963.5430307782
+      "us_per_step": 3.421093,
+      "steps_per_sec": 292304.2431176235
     },
     {
       "architecture": "Plastic-CMM",
       "dim": 32,
-      "us_per_step": 38.263256,
-      "steps_per_sec": 26134.73354175609
+      "us_per_step": 36.63180800000001,
+      "steps_per_sec": 27298.679879518913
     },
     {
       "architecture": "LSTM",
       "dim": 64,
-      "us_per_step": 4.266434,
-      "steps_per_sec": 234387.78145870764
+      "us_per_step": 4.512714999999999,
+      "steps_per_sec": 221596.09015858526
     },
     {
       "architecture": "CTM",
       "dim": 64,
-      "us_per_step": 4.535604,
-      "steps_per_sec": 220477.80185395372
+      "us_per_step": 4.591534,
+      "steps_per_sec": 217792.13657135065
     },
     {
       "architecture": "CMM",
       "dim": 64,
-      "us_per_step": 60.013392,
-      "steps_per_sec": 16662.947496785386
+      "us_per_step": 62.427402,
+      "steps_per_sec": 16018.606700948407
     },
     {
       "architecture": "Plastic-CTM",
       "dim": 64,
-      "us_per_step": 9.603387,
-      "steps_per_sec": 104129.92832632904
+      "us_per_step": 9.248349000000001,
+      "steps_per_sec": 108127.4073891459
     },
     {
       "architecture": "Plastic-CMM",
       "dim": 64,
-      "us_per_step": 66.96700100000001,
-      "steps_per_sec": 14932.727837102933
+      "us_per_step": 66.94156499999998,
+      "steps_per_sec": 14938.40187333535
     }
   ],
   "engine_latency_bench": [
     {
       "num_memories": 50,
-      "remember_p50_us": 69.44200000000001,
-      "recall_p50_us": 22.756,
-      "recall_p95_us": 27.970000000000002,
-      "recall_p99_us": 76.221
+      "remember_p50_us": 70.24799999999999,
+      "recall_p50_us": 23.447000000000003,
+      "recall_p95_us": 29.943,
+      "recall_p99_us": 88.38000000000001
     },
     {
       "num_memories": 200,
-      "remember_p50_us": 69.874,
-      "recall_p50_us": 74.23,
-      "recall_p95_us": 93.87400000000001,
-      "recall_p99_us": 374.38
+      "remember_p50_us": 70.988,
+      "recall_p50_us": 75.11,
+      "recall_p95_us": 84.968,
+      "recall_p99_us": 235.40200000000002
     },
     {
       "num_memories": 1000,
-      "remember_p50_us": 76.559,
-      "recall_p50_us": 370.78499999999997,
-      "recall_p95_us": 417.961,
-      "recall_p99_us": 1837.536
+      "remember_p50_us": 76.133,
+      "recall_p50_us": 373.949,
+      "recall_p95_us": 415.756,
+      "recall_p99_us": 1681.7469999999998
+    }
+  ],
+  "gpu_compute_bench": [
+    {
+      "workload": "batch_dot (10000x256)",
+      "cpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_active": false,
+      "cpu_ms": 0.3169686,
+      "gpu_ms": 0.31626564999999995,
+      "speedup": 1.0022226568076553,
+      "max_abs_diff": 0.0
+    },
+    {
+      "workload": "batch_dot (50000x256)",
+      "cpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_active": false,
+      "cpu_ms": 1.5882448,
+      "gpu_ms": 1.5817415000000001,
+      "speedup": 1.0041114809215033,
+      "max_abs_diff": 0.0
+    },
+    {
+      "workload": "linear_seq (256x512->512)",
+      "cpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_active": false,
+      "cpu_ms": 2.0433968,
+      "gpu_ms": 2.0441868,
+      "speedup": 0.9996135382539405,
+      "max_abs_diff": 0.0
+    },
+    {
+      "workload": "linear_seq (512x512->1024)",
+      "cpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_backend": "CPU (x86_64 AVX2+FMA)",
+      "gpu_active": false,
+      "cpu_ms": 9.362279,
+      "gpu_ms": 9.381366333333332,
+      "speedup": 0.9979653994252934,
+      "max_abs_diff": 0.0
     }
   ]
 }

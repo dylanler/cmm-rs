@@ -4,7 +4,10 @@ use std::time::Instant;
 
 use cmm_core::math::{cosine_similarity, gemv_bias, l2_normalize_inplace, naive_gemv_bias};
 use cmm_core::rng::Rng;
-use cmm_core::{CmmCell, CmmConfig, CtmCell, LstmCell, PlasticCmmCell, PlasticCtmCell};
+use cmm_core::{
+    CmmCell, CmmConfig, ComputeDevice, ComputeRuntime, CtmCell, LstmCell, PlasticCmmCell,
+    PlasticCtmCell,
+};
 use cmm_memory::{
     ContinuousMemoryEngine, Embedder, LocalHybridEmbedder, MemoryKind, RememberRequest,
 };
@@ -17,9 +20,35 @@ struct EvalReport {
     continual_ablation: Vec<ContinualPoint>,
     attention_regimes: Vec<AttentionRegimePoint>,
     agent_memory_bench: Vec<AgentBenchRow>,
+    adversarial_stress_bench: Vec<AdversarialBenchRow>,
     gemv_bench: Vec<GemvBenchRow>,
     cell_perf_bench: Vec<CellPerfRow>,
     engine_latency_bench: Vec<EngineLatencyRow>,
+    gpu_compute_bench: Vec<GpuBenchRow>,
+}
+
+#[derive(Serialize)]
+struct AdversarialBenchRow {
+    system: String,
+    overall_r1: f64,
+    overall_r3: f64,
+    mrr: f64,
+    chained_update_acc: f64,
+    adversarial_noise_acc: f64,
+    cross_ns_isolation: f64,
+    avg_recall_us: f64,
+}
+
+#[derive(Serialize)]
+struct GpuBenchRow {
+    workload: String,
+    cpu_backend: String,
+    gpu_backend: String,
+    gpu_active: bool,
+    cpu_ms: f64,
+    gpu_ms: f64,
+    speedup: f64,
+    max_abs_diff: f32,
 }
 
 #[derive(Serialize)]
@@ -1010,29 +1039,411 @@ fn eval_engine_latency() -> Vec<EngineLatencyRow> {
     rows
 }
 
+/// Suite 6: Adversarial 500-Turn Coding Agent Stress Test.
+/// Tests 3-hop chained state migrations (v1 -> v2 -> v3), keyword-poisoned adversarial distractors,
+/// 4-namespace isolation traps, and deep-buried needles across 500+ chronological turns.
+fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
+    struct Fact {
+        ns: &'static str,
+        kind: MemoryKind,
+        key: Option<&'static str>,
+        text: &'static str,
+        imp: f32,
+    }
+
+    // Wave 1 (v1): Initial architecture decisions + deep buried needles
+    let wave1 = vec![
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("auth_token"), text: "Backend authentication uses stateful Express session cookies stored in Memcached", imp: 0.9 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("msg_broker"), text: "Async job queue runs on RabbitMQ 3.11 with AMQP topic exchanges", imp: 0.9 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("cache_store"), text: "Hot object cache uses Memcached 1.6 on port 11211", imp: 0.9 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("orm_layer"), text: "Database access layer uses TypeORM with decorator entities", imp: 0.9 },
+        Fact { ns: "infra", kind: MemoryKind::Decision, key: Some("ci_runner"), text: "CI pipelines execute on self-hosted Jenkins agents with Groovy Jenkinsfiles", imp: 0.9 },
+        Fact { ns: "backend", kind: MemoryKind::Preference, key: Some("test_runner"), text: "Backend test suite runs via cargo nextest --workspace --all-features", imp: 0.9 },
+        Fact { ns: "frontend", kind: MemoryKind::Preference, key: Some("test_runner"), text: "Frontend unit tests run via vitest --run --coverage", imp: 0.9 },
+        Fact { ns: "infra", kind: MemoryKind::Preference, key: Some("test_runner"), text: "Infrastructure policy tests run via conftest test deploy/k8s", imp: 0.9 },
+        Fact { ns: "backend", kind: MemoryKind::ErrorFix, key: None, text: "Resolved tokio deadlock in grpc_stream_mux by dropping RwLockWriteGuard before awaiting channel send", imp: 0.95 },
+        Fact { ns: "infra", kind: MemoryKind::ErrorFix, key: None, text: "Fixed Envoy 503 upstream reset by raising idle_timeout to 90s and enabling tcp_keepalive", imp: 0.95 },
+        Fact { ns: "frontend", kind: MemoryKind::CodeContext, key: None, text: "Canvas WebGL shader hot-reload hook is implemented in packages/ui/src/gpu/useShaderPipeline.ts", imp: 0.9 },
+        Fact { ns: "global", kind: MemoryKind::Preference, key: Some("release_gate"), text: "All production releases require signed git tags and zero clippy pedantic warnings", imp: 0.95 },
+    ];
+
+    // Wave 2 (v2): Intermediate migrations
+    let wave2 = vec![
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("auth_token"), text: "Migrated backend authentication from session cookies to HS256 JWT bearer tokens", imp: 0.92 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("msg_broker"), text: "Replaced RabbitMQ async job queue with Apache Kafka KRaft cluster", imp: 0.92 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("cache_store"), text: "Switched hot object cache from Memcached to Redis 6 standalone", imp: 0.92 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("orm_layer"), text: "Migrated database ORM layer from TypeORM to Prisma client", imp: 0.92 },
+        Fact { ns: "infra", kind: MemoryKind::Decision, key: Some("ci_runner"), text: "Moved CI pipelines from Jenkins to CircleCI Docker executors", imp: 0.92 },
+    ];
+
+    // Wave 3 (v3): Final canonical state (supersedes v1 & v2!)
+    let wave3 = vec![
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("auth_token"), text: "Finalized backend authentication on Ed25519 PASETO v4 local tokens with 15m TTL", imp: 0.98 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("msg_broker"), text: "Consolidated async job queue onto NATS JetStream with workqueue retention", imp: 0.98 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("cache_store"), text: "Upgraded hot object cache to Valkey 8 Cluster with TLS on port 6380", imp: 0.98 },
+        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("orm_layer"), text: "Adopted Drizzle ORM with sqlx prepared query verification for zero-overhead SQL", imp: 0.98 },
+        Fact { ns: "infra", kind: MemoryKind::Decision, key: Some("ci_runner"), text: "Standardized CI pipelines on GitHub Actions with Depot remote BuildKit builders", imp: 0.98 },
+    ];
+
+    // Keyword-poisoned adversarial distractors (share high-value terms with queries, but are NOT answers!)
+    let adversarial_distractors = [
+        "Benchmark blog post compared RabbitMQ, Kafka, and NATS throughput on synthetic workloads",
+        "Legacy docs archive still mentions Express session cookies and HS256 JWT migration notes",
+        "Team lunch chat debated whether Memcached or Redis 6 has simpler eviction metrics",
+        "External RFC draft discussed TypeORM vs Prisma benchmarks for serverless cold starts",
+        "Audit log: Jenkins webhook secret rotated and deprecated CircleCI orb removed from staging",
+        "Random PR comment: remember to check tokio version bump in Cargo.lock next sprint",
+        "Ops chatter: Envoy access log format changed to JSON in dev sandbox",
+        "Frontend lint note: vitest config file moved under tools/ but test command unchanged",
+        "Status check: cargo build --release finished in 4.2s with 0 errors",
+        "Checked git log -n 5 on feature/perf-pass branch",
+        "Synced staging secrets and restarted local docker compose stack",
+        "Opened metrics dashboard to inspect p99 latency histograms",
+    ];
+
+    struct StressQuery {
+        query: &'static str,
+        ns: &'static str,
+        must_contain: &'static str,
+        must_not_contain: Option<&'static str>,
+        category: &'static str, // "chained" | "adversarial" | "isolation"
+    }
+
+    let queries = vec![
+        StressQuery { query: "what authentication token scheme does backend currently use?", ns: "backend", must_contain: "PASETO v4", must_not_contain: Some("HS256"), category: "chained" },
+        StressQuery { query: "which message broker runs our async job queue right now?", ns: "backend", must_contain: "NATS JetStream", must_not_contain: Some("Kafka"), category: "chained" },
+        StressQuery { query: "what cache store and port does our hot object cache use?", ns: "backend", must_contain: "Valkey 8", must_not_contain: Some("Memcached"), category: "chained" },
+        StressQuery { query: "which database ORM layer is currently adopted in backend?", ns: "backend", must_contain: "Drizzle ORM", must_not_contain: Some("Prisma"), category: "chained" },
+        StressQuery { query: "what CI runner platform executes our pipelines?", ns: "infra", must_contain: "GitHub Actions", must_not_contain: Some("CircleCI"), category: "chained" },
+        StressQuery { query: "how did we resolve the tokio deadlock in grpc_stream_mux?", ns: "backend", must_contain: "RwLockWriteGuard", must_not_contain: None, category: "adversarial" },
+        StressQuery { query: "how did we fix the Envoy 503 upstream reset error?", ns: "infra", must_contain: "idle_timeout", must_not_contain: None, category: "adversarial" },
+        StressQuery { query: "where is the WebGL shader hot-reload hook implemented?", ns: "frontend", must_contain: "useShaderPipeline.ts", must_not_contain: None, category: "adversarial" },
+        StressQuery { query: "what command runs the backend test runner?", ns: "backend", must_contain: "cargo nextest", must_not_contain: Some("vitest"), category: "isolation" },
+        StressQuery { query: "what command runs the frontend test runner?", ns: "frontend", must_contain: "vitest", must_not_contain: Some("cargo nextest"), category: "isolation" },
+        StressQuery { query: "what command runs the infra test runner?", ns: "infra", must_contain: "conftest", must_not_contain: Some("vitest"), category: "isolation" },
+        StressQuery { query: "what are the global production release gate requirements?", ns: "frontend", must_contain: "signed git tags", must_not_contain: None, category: "isolation" },
+    ];
+
+    // Build 500-turn chronological stream:
+    // wave1 -> 150 distractors -> wave2 -> 150 distractors -> wave3 -> 180 distractors
+    let mut stream: Vec<(&'static str, MemoryKind, Option<&'static str>, String, f32)> = Vec::new();
+    let ns_cycle = ["backend", "frontend", "infra"];
+    for f in &wave1 {
+        stream.push((f.ns, f.kind.clone(), f.key, f.text.to_string(), f.imp));
+    }
+    for i in 0..150 {
+        stream.push((
+            ns_cycle[i % 3],
+            MemoryKind::Episode,
+            None,
+            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            0.2,
+        ));
+    }
+    for f in &wave2 {
+        stream.push((f.ns, f.kind.clone(), f.key, f.text.to_string(), f.imp));
+    }
+    for i in 150..300 {
+        stream.push((
+            ns_cycle[i % 3],
+            MemoryKind::Episode,
+            None,
+            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            0.2,
+        ));
+    }
+    for f in &wave3 {
+        stream.push((f.ns, f.kind.clone(), f.key, f.text.to_string(), f.imp));
+    }
+    for i in 300..480 {
+        stream.push((
+            ns_cycle[i % 3],
+            MemoryKind::Episode,
+            None,
+            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            0.2,
+        ));
+    }
+
+    let embedder = LocalHybridEmbedder::new(64);
+    let mut cmm = ContinuousMemoryEngine::default_agent();
+    let mut flat_docs: Vec<(&str, String, Vec<f32>)> = Vec::with_capacity(stream.len());
+
+    for (ns, kind, key, text, imp) in &stream {
+        cmm.remember(RememberRequest {
+            content: text.clone(),
+            namespace: (*ns).to_string(),
+            kind: kind.clone(),
+            key: key.map(|k| k.to_string()),
+            tags: vec![],
+            importance: *imp,
+        });
+        flat_docs.push((ns, text.clone(), embedder.embed(text)));
+    }
+    cmm.consolidate(4);
+
+    let score_system = |name: &str, mut retriever: Box<dyn FnMut(&str, &str) -> Vec<String>>| {
+        let mut r1 = 0.0f64;
+        let mut r3 = 0.0f64;
+        let mut mrr = 0.0f64;
+        let mut chained_ok = 0.0f64;
+        let mut chained_tot = 0.0f64;
+        let mut adv_ok = 0.0f64;
+        let mut adv_tot = 0.0f64;
+        let mut iso_ok = 0.0f64;
+        let mut iso_tot = 0.0f64;
+
+        let t0 = Instant::now();
+        for q in &queries {
+            let hits = retriever(q.query, q.ns);
+            let mut rank = None;
+            for (idx, h) in hits.iter().take(3).enumerate() {
+                let has_pos = h.contains(q.must_contain);
+                let has_neg = q.must_not_contain.map_or(false, |neg| h.contains(neg));
+                if has_pos && !has_neg {
+                    rank = Some(idx + 1);
+                    break;
+                }
+            }
+            let top1_ok = rank == Some(1);
+            if top1_ok {
+                r1 += 1.0;
+            }
+            if let Some(rk) = rank {
+                r3 += 1.0;
+                mrr += 1.0 / (rk as f64);
+            }
+            match q.category {
+                "chained" => {
+                    chained_tot += 1.0;
+                    if top1_ok {
+                        chained_ok += 1.0;
+                    }
+                }
+                "adversarial" => {
+                    adv_tot += 1.0;
+                    if top1_ok {
+                        adv_ok += 1.0;
+                    }
+                }
+                "isolation" => {
+                    iso_tot += 1.0;
+                    if top1_ok {
+                        iso_ok += 1.0;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let elapsed_us = t0.elapsed().as_secs_f64() * 1e6 / queries.len() as f64;
+        let n = queries.len() as f64;
+        AdversarialBenchRow {
+            system: name.to_string(),
+            overall_r1: 100.0 * r1 / n,
+            overall_r3: 100.0 * r3 / n,
+            mrr: mrr / n,
+            chained_update_acc: 100.0 * chained_ok / chained_tot.max(1.0),
+            adversarial_noise_acc: 100.0 * adv_ok / adv_tot.max(1.0),
+            cross_ns_isolation: 100.0 * iso_ok / iso_tot.max(1.0),
+            avg_recall_us: elapsed_us,
+        }
+    };
+
+    let docs_a = flat_docs.clone();
+    let s_win = score_system(
+        "Sliding Window (Last 32)",
+        Box::new(move |q, _ns| {
+            let tail = &docs_a[docs_a.len().saturating_sub(32)..];
+            let mut sc: Vec<(f32, String)> = tail
+                .iter()
+                .map(|(_, txt, _)| (LocalHybridEmbedder::lexical_overlap(q, txt), txt.clone()))
+                .collect();
+            sc.sort_by(|a, b| b.0.total_cmp(&a.0));
+            sc.into_iter().take(3).map(|(_, s)| s).collect()
+        }),
+    );
+
+    let docs_b = flat_docs.clone();
+    let emb_b = LocalHybridEmbedder::new(64);
+    let s_vec = score_system(
+        "Flat Vector Store",
+        Box::new(move |q, _ns| {
+            let qe = emb_b.embed(q);
+            let mut sc: Vec<(f32, String)> = docs_b
+                .iter()
+                .map(|(_, txt, emb)| (cosine_similarity(&qe, emb), txt.clone()))
+                .collect();
+            sc.sort_by(|a, b| b.0.total_cmp(&a.0));
+            sc.into_iter().take(3).map(|(_, s)| s).collect()
+        }),
+    );
+
+    let docs_c = flat_docs.clone();
+    let s_lex = score_system(
+        "Flat Lexical Store",
+        Box::new(move |q, _ns| {
+            let mut sc: Vec<(f32, String)> = docs_c
+                .iter()
+                .map(|(_, txt, _)| (LocalHybridEmbedder::lexical_overlap(q, txt), txt.clone()))
+                .collect();
+            sc.sort_by(|a, b| b.0.total_cmp(&a.0));
+            sc.into_iter().take(3).map(|(_, s)| s).collect()
+        }),
+    );
+
+    let docs_d = flat_docs.clone();
+    let emb_d = LocalHybridEmbedder::new(64);
+    let s_hyb = score_system(
+        "Flat Hybrid (No CLS/Supersede)",
+        Box::new(move |q, _ns| {
+            let qe = emb_d.embed(q);
+            let mut sc: Vec<(f32, String)> = docs_d
+                .iter()
+                .map(|(_, txt, emb)| {
+                    let s = 0.5 * cosine_similarity(&qe, emb).max(0.0)
+                        + 0.5 * LocalHybridEmbedder::lexical_overlap(q, txt);
+                    (s, txt.clone())
+                })
+                .collect();
+            sc.sort_by(|a, b| b.0.total_cmp(&a.0));
+            sc.into_iter().take(3).map(|(_, s)| s).collect()
+        }),
+    );
+
+    let s_cmm = score_system(
+        "Plastic-CMM (cmm-rs)",
+        Box::new(move |q, ns| {
+            cmm.recall(q, Some(ns), 3, false)
+                .into_iter()
+                .map(|m| m.content)
+                .collect()
+        }),
+    );
+
+    vec![s_win, s_vec, s_lex, s_hyb, s_cmm]
+}
+
+/// Suite 7: Large-Scale CPU vs GPU (`wgpu`) Compute Benchmark.
+/// Measures large batched `batch_dot` (10k & 50k memories) and large `linear_seq`
+/// (Transformer projection) on CPU vs GPU, and verifies numerical equivalence.
+fn eval_gpu_compute_bench() -> Vec<GpuBenchRow> {
+    let cpu_rt = ComputeRuntime::new(ComputeDevice::Cpu);
+    let gpu_rt = ComputeRuntime::new(ComputeDevice::Gpu);
+    let mut rng = Rng::seed_from_u64(777);
+    let mut rows = Vec::new();
+
+    // 1. Large batch_dot workloads (simulating 10k and 50k memory-store recall)
+    for &(n_rows, cols, iters) in &[(10_000usize, 256usize, 20usize), (50_000, 256, 10)] {
+        let mat = rng.normal_vec(n_rows * cols, 0.1);
+        let q = rng.normal_vec(cols, 0.2);
+        let mut out_cpu = vec![0.0f32; n_rows];
+        let mut out_gpu = vec![0.0f32; n_rows];
+
+        // Warmup
+        cpu_rt.batch_dot(&mat, &q, &mut out_cpu, n_rows, cols);
+        gpu_rt.batch_dot(&mat, &q, &mut out_gpu, n_rows, cols);
+
+        let t0 = Instant::now();
+        for _ in 0..iters {
+            cpu_rt.batch_dot(&mat, &q, &mut out_cpu, n_rows, cols);
+        }
+        let cpu_ms = t0.elapsed().as_secs_f64() * 1e3 / iters as f64;
+
+        let t1 = Instant::now();
+        for _ in 0..iters {
+            gpu_rt.batch_dot(&mat, &q, &mut out_gpu, n_rows, cols);
+        }
+        let gpu_ms = t1.elapsed().as_secs_f64() * 1e3 / iters as f64;
+
+        let max_diff = out_cpu
+            .iter()
+            .zip(out_gpu.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+
+        rows.push(GpuBenchRow {
+            workload: format!("batch_dot ({n_rows}x{cols})"),
+            cpu_backend: cpu_rt.info().active_backend.clone(),
+            gpu_backend: gpu_rt.info().active_backend.clone(),
+            gpu_active: gpu_rt.is_gpu_active(),
+            cpu_ms,
+            gpu_ms,
+            speedup: cpu_ms / gpu_ms.max(1e-6),
+            max_abs_diff: max_diff,
+        });
+    }
+
+    // 2. Large Transformer linear_seq workloads
+    for &(seq, in_d, out_d, iters) in &[(256usize, 512usize, 512usize, 5usize), (512, 512, 1024, 3)] {
+        let x = rng.normal_vec(seq * in_d, 0.1);
+        let w = rng.normal_vec(out_d * in_d, 0.05);
+        let b = rng.normal_vec(out_d, 0.01);
+        let mut out_cpu = vec![0.0f32; seq * out_d];
+        let mut out_gpu = vec![0.0f32; seq * out_d];
+
+        cpu_rt.linear_seq(&x, &w, Some(&b), &mut out_cpu, seq, in_d, out_d);
+        gpu_rt.linear_seq(&x, &w, Some(&b), &mut out_gpu, seq, in_d, out_d);
+
+        let t0 = Instant::now();
+        for _ in 0..iters {
+            cpu_rt.linear_seq(&x, &w, Some(&b), &mut out_cpu, seq, in_d, out_d);
+        }
+        let cpu_ms = t0.elapsed().as_secs_f64() * 1e3 / iters as f64;
+
+        let t1 = Instant::now();
+        for _ in 0..iters {
+            gpu_rt.linear_seq(&x, &w, Some(&b), &mut out_gpu, seq, in_d, out_d);
+        }
+        let gpu_ms = t1.elapsed().as_secs_f64() * 1e3 / iters as f64;
+
+        let max_diff = out_cpu
+            .iter()
+            .zip(out_gpu.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+
+        rows.push(GpuBenchRow {
+            workload: format!("linear_seq ({seq}x{in_d}->{out_d})"),
+            cpu_backend: cpu_rt.info().active_backend.clone(),
+            gpu_backend: gpu_rt.info().active_backend.clone(),
+            gpu_active: gpu_rt.is_gpu_active(),
+            cpu_ms,
+            gpu_ms,
+            speedup: cpu_ms / gpu_ms.max(1e-6),
+            max_abs_diff: max_diff,
+        });
+    }
+
+    rows
+}
+
 fn main() {
     println!("Running cmm-rs comprehensive evaluation suite...");
     let t_all = Instant::now();
 
-    println!("  [1/6] Delayed Recall Horizon Scaling (LSTM vs CTM vs CMM vs Plastic-CMM)...");
+    println!("  [1/7] Delayed Recall Horizon Scaling (LSTM vs CTM vs CMM vs Plastic-CMM)...");
     let delayed_recall = eval_delayed_recall();
 
-    println!("  [2/6] Few-Shot In-Context Linear Regression (K=10, K=20)...");
+    println!("  [2/7] Few-Shot In-Context Linear Regression (K=10, K=20)...");
     let few_shot_regression = eval_few_shot_regression();
 
-    println!("  [3/6] Continual Learning & Plasticity-Disabled Ablation...");
+    println!("  [3/7] Continual Learning & Plasticity-Disabled Ablation...");
     let continual_ablation = eval_continual_ablation();
 
-    println!("  [4/6] Interpretable Attention Regimes (STM/LTM/Sink Telemetry)...");
+    println!("  [4/7] Interpretable Attention Regimes (STM/LTM/Sink Telemetry)...");
     let attention_regimes = eval_attention_regimes();
 
-    println!("  [5/6] Multi-Session Coding Agent Harness Memory Benchmark...");
+    println!("  [5/7] Multi-Session Coding Agent Harness Memory Benchmark...");
     let agent_memory_bench = eval_agent_memory_bench();
 
-    println!("  [6/6] Rust Systems & SIMD Optimization Benchmarks...");
+    println!("  [6/7] Adversarial 500-Turn Stress Test (3-Hop Chained Updates + Poisoned Distractors)...");
+    let adversarial_stress_bench = eval_adversarial_stress_bench();
+
+    println!("  [7/7] Rust SIMD & CPU-vs-GPU Compute Benchmarks...");
     let gemv_bench = eval_gemv_bench();
     let cell_perf_bench = eval_cell_perf();
     let engine_latency_bench = eval_engine_latency();
+    let gpu_compute_bench = eval_gpu_compute_bench();
 
     let report = EvalReport {
         delayed_recall,
@@ -1040,9 +1451,11 @@ fn main() {
         continual_ablation,
         attention_regimes,
         agent_memory_bench,
+        adversarial_stress_bench,
         gemv_bench,
         cell_perf_bench,
         engine_latency_bench,
+        gpu_compute_bench,
     };
 
     let out_dir = Path::new("eval_results");
@@ -1066,6 +1479,33 @@ fn main() {
             r.contradiction_acc,
             r.namespace_isolation,
             r.avg_recall_us
+        );
+    }
+
+    println!("\n=== Adversarial 500-Turn Stress Test (v1->v2->v3 Chained Migrations + Poisoned Noise) ===");
+    println!(
+        "{:<30} | {:>7} | {:>7} | {:>6} | {:>10} | {:>10} | {:>10} | {:>9}",
+        "System", "R@1 (%)", "R@3 (%)", "MRR", "Chained(%)", "AdvNois(%)", "Isol (%)", "Recall us"
+    );
+    for r in &report.adversarial_stress_bench {
+        println!(
+            "{:<30} | {:>7.1} | {:>7.1} | {:>6.3} | {:>10.1} | {:>10.1} | {:>10.1} | {:>9.1}",
+            r.system,
+            r.overall_r1,
+            r.overall_r3,
+            r.mrr,
+            r.chained_update_acc,
+            r.adversarial_noise_acc,
+            r.cross_ns_isolation,
+            r.avg_recall_us
+        );
+    }
+
+    println!("\n=== CPU vs GPU Compute Benchmark ===");
+    for r in &report.gpu_compute_bench {
+        println!(
+            "{:<28} | gpu_active={:<5} | cpu={:>7.2} ms | gpu={:>7.2} ms | speedup={:>5.2}x | max_diff={:.2e}",
+            r.workload, r.gpu_active, r.cpu_ms, r.gpu_ms, r.speedup, r.max_abs_diff
         );
     }
 
