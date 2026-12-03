@@ -5,5 +5,12 @@ edition.workspace = true
 license.workspace = true
 description = "Optimized Rust implementation of Continuous Memory Machines (CMM), Plastic CTM, and Unified Plastic-CMM"
 
+[features]
+default = []
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
 [dependencies]
 serde = { workspace = true }
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }

@@ -9,14 +9,14 @@
     {
       "architecture": "CTM",
       "horizon": 8,
-      "mean_acc": 66.66666666666667,
-      "std_acc": 8.923543557893893
+      "mean_acc": 66.1111111111111,
+      "std_acc": 8.202679477907447
     },
     {
       "architecture": "CMM-STM",
       "horizon": 8,
-      "mean_acc": 62.22222222222223,
-      "std_acc": 11.331154474650633
+      "mean_acc": 62.77777777777777,
+      "std_acc": 10.570165328022469
     },
     {
       "architecture": "CMM",
@@ -27,14 +27,14 @@
     {
       "architecture": "Plastic-CTM",
       "horizon": 8,
-      "mean_acc": 72.22222222222223,
-      "std_acc": 10.213764617139018
+      "mean_acc": 73.33333333333333,
+      "std_acc": 9.525793444156804
     },
     {
       "architecture": "Plastic-CMM",
       "horizon": 8,
-      "mean_acc": 95.0,
-      "std_acc": 4.9065338146265844
+      "mean_acc": 96.1111111111111,
+      "std_acc": 4.374448818895449
     },
     {
       "architecture": "LSTM",
@@ -45,32 +45,32 @@
     {
       "architecture": "CTM",
       "horizon": 16,
-      "mean_acc": 33.333333333333336,
-      "std_acc": 7.071067811865476
+      "mean_acc": 34.44444444444445,
+      "std_acc": 6.28539361054709
     },
     {
       "architecture": "CMM-STM",
       "horizon": 16,
-      "mean_acc": 25.555555555555557,
-      "std_acc": 6.136311676215146
+      "mean_acc": 23.333333333333332,
+      "std_acc": 3.6004114991154785
     },
     {
       "architecture": "CMM",
       "horizon": 16,
-      "mean_acc": 88.33333333333333,
-      "std_acc": 6.804138174397719
+      "mean_acc": 89.44444444444446,
+      "std_acc": 6.983225049986965
     },
     {
       "architecture": "Plastic-CTM",
       "horizon": 16,
-      "mean_acc": 35.55555555555555,
-      "std_acc": 12.347839317162705
+      "mean_acc": 36.666666666666664,
+      "std_acc": 13.402597868683133
     },
     {
       "architecture": "Plastic-CMM",
       "horizon": 16,
-      "mean_acc": 88.33333333333333,
-      "std_acc": 10.274023338281628
+      "mean_acc": 89.44444444444444,
+      "std_acc": 8.854098583616238
     },
     {
       "architecture": "LSTM",
@@ -82,31 +82,31 @@
       "architecture": "CTM",
       "horizon": 32,
       "mean_acc": 18.88888888888889,
-      "std_acc": 7.73799348732451
+      "std_acc": 6.849348892187752
     },
     {
       "architecture": "CMM-STM",
       "horizon": 32,
-      "mean_acc": 15.0,
-      "std_acc": 1.3608276348795436
+      "mean_acc": 15.555555555555555,
+      "std_acc": 2.0786985482077447
     },
     {
       "architecture": "CMM",
       "horizon": 32,
-      "mean_acc": 74.44444444444444,
-      "std_acc": 10.30402055055078
+      "mean_acc": 73.8888888888889,
+      "std_acc": 10.999438818457406
     },
     {
       "architecture": "Plastic-CTM",
       "horizon": 32,
-      "mean_acc": 24.444444444444443,
-      "std_acc": 3.424674446093875
+      "mean_acc": 23.88888888888889,
+      "std_acc": 4.37444881889545
     },
     {
       "architecture": "Plastic-CMM",
       "horizon": 32,
       "mean_acc": 83.33333333333333,
-      "std_acc": 12.981468272831027
+      "std_acc": 12.472191289246473
     },
     {
       "architecture": "LSTM",
@@ -117,32 +117,32 @@
     {
       "architecture": "CTM",
       "horizon": 48,
-      "mean_acc": 14.444444444444445,
-      "std_acc": 5.499719409228704
+      "mean_acc": 16.11111111111111,
+      "std_acc": 6.849348892187751
     },
     {
       "architecture": "CMM-STM",
       "horizon": 48,
-      "mean_acc": 16.666666666666668,
-      "std_acc": 2.7216552697590863
+      "mean_acc": 13.888888888888888,
+      "std_acc": 3.424674446093875
     },
     {
       "architecture": "CMM",
       "horizon": 48,
-      "mean_acc": 82.77777777777777,
-      "std_acc": 6.983225049986966
+      "mean_acc": 85.0,
+      "std_acc": 6.236095644623236
     },
     {
       "architecture": "Plastic-CTM",
       "horizon": 48,
-      "mean_acc": 22.222222222222225,
-      "std_acc": 3.142696805273545
+      "mean_acc": 20.0,
+      "std_acc": 7.200822998230955
     },
     {
       "architecture": "Plastic-CMM",
       "horizon": 48,
-      "mean_acc": 86.11111111111113,
-      "std_acc": 14.16394309331329
+      "mean_acc": 82.77777777777777,
+      "std_acc": 19.82952033063861
     }
   ],
   "few_shot_regression": [
@@ -155,32 +155,32 @@
     {
       "architecture": "CTM",
       "k_examples": 10,
-      "mean_r2": 55.23809523809524,
-      "std_r2": 3.3671751485073704
+      "mean_r2": 53.333333333333336,
+      "std_r2": 4.714045207910317
     },
     {
       "architecture": "CMM-STM",
       "k_examples": 10,
-      "mean_r2": 48.095238095238095,
-      "std_r2": 9.920317455237933
+      "mean_r2": 47.61904761904762,
+      "std_r2": 10.58386227185375
     },
     {
       "architecture": "CMM",
       "k_examples": 10,
-      "mean_r2": 44.76190476190476,
-      "std_r2": 5.753831415997414
+      "mean_r2": 45.23809523809524,
+      "std_r2": 7.4990551181064875
     },
     {
       "architecture": "Plastic-CTM",
       "k_examples": 10,
-      "mean_r2": 52.38095238095238,
-      "std_r2": 4.4160088073789066
+      "mean_r2": 51.904761904761905,
+      "std_r2": 3.7495275590532455
     },
     {
       "architecture": "Plastic-CMM",
       "k_examples": 10,
-      "mean_r2": 51.904761904761905,
-      "std_r2": 8.832017614757815
+      "mean_r2": 51.42857142857142,
+      "std_r2": 8.081220356417685
     },
     {
       "architecture": "LSTM",
@@ -191,32 +191,32 @@
     {
       "architecture": "CTM",
       "k_examples": 20,
-      "mean_r2": 47.14285714285714,
-      "std_r2": 2.3328473740792175
+      "mean_r2": 46.666666666666664,
+      "std_r2": 2.935435239509038
     },
     {
       "architecture": "CMM-STM",
       "k_examples": 20,
-      "mean_r2": 50.952380952380956,
-      "std_r2": 5.753831415997417
+      "mean_r2": 52.38095238095238,
+      "std_r2": 5.985621471417397
     },
     {
       "architecture": "CMM",
       "k_examples": 20,
-      "mean_r2": 47.142857142857146,
-      "std_r2": 2.020305089104421
+      "mean_r2": 46.666666666666664,
+      "std_r2": 1.7817416127494958
     },
     {
       "architecture": "Plastic-CTM",
       "k_examples": 20,
-      "mean_r2": 48.57142857142858,
-      "std_r2": 3.0860669992418357
+      "mean_r2": 47.61904761904762,
+      "std_r2": 2.9354352395090375
     },
     {
       "architecture": "Plastic-CMM",
       "k_examples": 20,
-      "mean_r2": 55.23809523809524,
-      "std_r2": 3.3671751485073704
+      "mean_r2": 56.19047619047618,
+      "std_r2": 1.7817416127494954
     }
   ],
   "continual_ablation": [
@@ -225,7 +225,7 @@
       "variant": "Baseline (No Plasticity / No LTM)",
       "set_a_immediate": 100.0,
       "set_a_retention": 73.33333333333333,
-      "set_b_accuracy": 53.333333333333336
+      "set_b_accuracy": 55.00000000000001
     },
     {
       "architecture": "CMM",
@@ -238,58 +238,58 @@
       "architecture": "Plastic-CTM",
       "variant": "Plasticity ON",
       "set_a_immediate": 100.0,
-      "set_a_retention": 95.0,
-      "set_b_accuracy": 70.0
+      "set_a_retention": 96.66666666666667,
+      "set_b_accuracy": 71.66666666666667
     },
     {
       "architecture": "Plastic-CTM",
       "variant": "Plasticity OFF (Ablation)",
       "set_a_immediate": 98.33333333333333,
       "set_a_retention": 70.0,
-      "set_b_accuracy": 71.66666666666667
+      "set_b_accuracy": 70.0
     },
     {
       "architecture": "Plastic-CMM",
       "variant": "Full (Plasticity + Sink-Gated LTM)",
       "set_a_immediate": 100.0,
       "set_a_retention": 100.0,
-      "set_b_accuracy": 71.66666666666667
+      "set_b_accuracy": 73.33333333333333
     },
     {
       "architecture": "Plastic-CMM",
       "variant": "Plasticity OFF (Ablation)",
       "set_a_immediate": 100.0,
       "set_a_retention": 100.0,
-      "set_b_accuracy": 68.33333333333333
+      "set_b_accuracy": 70.0
     }
   ],
   "attention_regimes": [
     {
       "regime": "1. Novel Knowledge Ingestion",
-      "stm_to_ltm": 0.47532177964846295,
-      "ltm_to_stm": 0.37331842879454297,
-      "stm_to_sink": 0.05048486373076836,
-      "ltm_to_ltm": 0.564936950802803,
-      "surprise": 1.0191677808761597,
+      "stm_to_ltm": 0.47566161056359607,
+      "ltm_to_stm": 0.3743208448092143,
+      "stm_to_sink": 0.05032114560405413,
+      "ltm_to_ltm": 0.5635922402143478,
+      "surprise": 1.017543613910675,
       "ltm_write_gate": 1.0,
-      "plasticity_ratio": 0.3333333383003871
+      "plasticity_ratio": 0.3333333333333333
     },
     {
       "regime": "2. Repetitive Filler Noise",
-      "stm_to_ltm": 0.5433797016739845,
-      "ltm_to_stm": 0.3872247524559498,
-      "stm_to_sink": 0.051690221298485994,
-      "ltm_to_ltm": 0.5233860872685909,
-      "surprise": 0.8501561209559441,
+      "stm_to_ltm": 0.5406093969941139,
+      "ltm_to_stm": 0.3931292034685612,
+      "stm_to_sink": 0.05111320922151208,
+      "ltm_to_ltm": 0.516473762691021,
+      "surprise": 0.8582788929343224,
       "ltm_write_gate": 1.0,
-      "plasticity_ratio": 0.4000000134110451
+      "plasticity_ratio": 0.4000000059604645
     },
     {
       "regime": "3. Sleep LTM Consolidation",
-      "stm_to_ltm": 0.547199010848999,
-      "ltm_to_stm": 0.3188633918762207,
-      "stm_to_sink": 0.05916422978043556,
-      "ltm_to_ltm": 0.551368236541748,
+      "stm_to_ltm": 0.5437440276145935,
+      "ltm_to_stm": 0.32298991084098816,
+      "stm_to_sink": 0.05979093536734581,
+      "ltm_to_ltm": 0.5444952845573425,
       "surprise": 0.0,
       "ltm_write_gate": 0.0,
       "plasticity_ratio": 0.0
@@ -303,7 +303,7 @@
       "mrr": 0.0,
       "contradiction_acc": 0.0,
       "namespace_isolation": 0.0,
-      "avg_recall_us": 15.7754
+      "avg_recall_us": 17.6974
     },
     {
       "system": "Flat Lexical Store",
@@ -312,7 +312,7 @@
       "mrr": 0.85,
       "contradiction_acc": 33.333333333333336,
       "namespace_isolation": 66.66666666666667,
-      "avg_recall_us": 85.10650000000001
+      "avg_recall_us": 112.2228
     },
     {
       "system": "Flat Vector Store",
@@ -321,7 +321,7 @@
       "mrr": 0.5833333333333333,
       "contradiction_acc": 33.333333333333336,
       "namespace_isolation": 33.333333333333336,
-      "avg_recall_us": 9.3308
+      "avg_recall_us": 8.0111
     },
     {
       "system": "Plastic-CMM (cmm-rs)",
@@ -330,118 +330,118 @@
       "mrr": 0.95,
       "contradiction_acc": 100.0,
       "namespace_isolation": 66.66666666666667,
-      "avg_recall_us": 90.4149
+      "avg_recall_us": 30.5888
     }
   ],
   "gemv_bench": [
     {
       "dim": 32,
-      "naive_ns": 544.90285,
-      "optimized_ns": 99.2763,
-      "speedup": 5.488750588005394
+      "naive_ns": 544.03505,
+      "optimized_ns": 63.3105,
+      "speedup": 8.593125153015691
     },
     {
       "dim": 64,
-      "naive_ns": 2210.87015,
-      "optimized_ns": 203.9343,
-      "speedup": 10.84109024327933
+      "naive_ns": 2124.338,
+      "optimized_ns": 170.5145,
+      "speedup": 12.458400898457317
     },
     {
       "dim": 128,
-      "naive_ns": 8624.907,
-      "optimized_ns": 1052.6998,
-      "speedup": 8.193130653202365
+      "naive_ns": 8383.096,
+      "optimized_ns": 788.481,
+      "speedup": 10.631956889259222
     },
     {
       "dim": 256,
-      "naive_ns": 36448.0262,
-      "optimized_ns": 3705.9144,
-      "speedup": 9.835096622846981
+      "naive_ns": 35463.5108,
+      "optimized_ns": 2206.605,
+      "speedup": 16.071526530575248
     }
   ],
   "cell_perf_bench": [
     {
       "architecture": "LSTM",
       "dim": 32,
-      "us_per_step": 1.910395,
-      "steps_per_sec": 523451.95627082355
+      "us_per_step": 1.638298,
+      "steps_per_sec": 610389.5628267872
     },
     {
       "architecture": "CTM",
       "dim": 32,
-      "us_per_step": 7.514708000000001,
-      "steps_per_sec": 133072.36954516397
+      "us_per_step": 2.1776799999999996,
+      "steps_per_sec": 459204.2908048933
     },
     {
       "architecture": "CMM",
       "dim": 32,
-      "us_per_step": 66.509068,
-      "steps_per_sec": 15035.543724654208
+      "us_per_step": 35.334970999999996,
+      "steps_per_sec": 28300.57508749618
     },
     {
       "architecture": "Plastic-CTM",
       "dim": 32,
-      "us_per_step": 6.943582,
-      "steps_per_sec": 144017.88586928186
+      "us_per_step": 3.4133940000000003,
+      "steps_per_sec": 292963.5430307782
     },
     {
       "architecture": "Plastic-CMM",
       "dim": 32,
-      "us_per_step": 63.249691999999996,
-      "steps_per_sec": 15810.3536693902
+      "us_per_step": 38.263256,
+      "steps_per_sec": 26134.73354175609
     },
     {
       "architecture": "LSTM",
       "dim": 64,
-      "us_per_step": 5.1029160000000005,
-      "steps_per_sec": 195966.38471023235
+      "us_per_step": 4.266434,
+      "steps_per_sec": 234387.78145870764
     },
     {
       "architecture": "CTM",
       "dim": 64,
-      "us_per_step": 12.648551,
-      "steps_per_sec": 79060.43941317864
+      "us_per_step": 4.535604,
+      "steps_per_sec": 220477.80185395372
     },
     {
       "architecture": "CMM",
       "dim": 64,
-      "us_per_step": 121.072492,
-      "steps_per_sec": 8259.514473361958
+      "us_per_step": 60.013392,
+      "steps_per_sec": 16662.947496785386
     },
     {
       "architecture": "Plastic-CTM",
       "dim": 64,
-      "us_per_step": 16.725341,
-      "steps_per_sec": 59789.513409621955
+      "us_per_step": 9.603387,
+      "steps_per_sec": 104129.92832632904
     },
     {
       "architecture": "Plastic-CMM",
       "dim": 64,
-      "us_per_step": 121.927451,
-      "steps_per_sec": 8201.598506311757
+      "us_per_step": 66.96700100000001,
+      "steps_per_sec": 14932.727837102933
     }
   ],
   "engine_latency_bench": [
     {
       "num_memories": 50,
-      "remember_p50_us": 155.785,
-      "recall_p50_us": 87.75500000000001,
-      "recall_p95_us": 101.938,
-      "recall_p99_us": 118.973
+      "remember_p50_us": 69.44200000000001,
+      "recall_p50_us": 22.756,
+      "recall_p95_us": 27.970000000000002,
+      "recall_p99_us": 76.221
     },
     {
       "num_memories": 200,
-      "remember_p50_us": 155.255,
-      "recall_p50_us": 283.618,
-      "recall_p95_us": 335.729,
-      "recall_p99_us": 510.247
+      "remember_p50_us": 69.874,
+      "recall_p50_us": 74.23,
+      "recall_p95_us": 93.87400000000001,
+      "recall_p99_us": 374.38
     },
     {
       "num_memories": 1000,
-      "remember_p50_us": 139.90800000000002,
-      "recall_p50_us": 1514.435,
-      "recall_p95_us": 1718.254,
-      "recall_p99_us": 1757.344
+      "remember_p50_us": 76.559,
+      "recall_p50_us": 370.78499999999997,
+      "recall_p95_us": 417.961,
+      "recall_p99_us": 1837.536
     }
   ]
 }

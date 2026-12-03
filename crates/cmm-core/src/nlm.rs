@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{dot, gelu};
+use crate::math::{dot, fast_tanh, gelu};
 use crate::rng::Rng;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,7 +79,7 @@ impl NeuronLevelModels {
             }
             // Residual shortcut from most recent pre-activation stabilizes deep recurrence
             let latest = h_slice[self.m_stm - 1];
-            out_z[i] = (acc + 0.25 * latest).tanh();
+            out_z[i] = fast_tanh(acc + 0.25 * latest);
         }
     }
 

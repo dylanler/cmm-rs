@@ -6,6 +6,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
+use cmm_core::ComputeDevice;
 use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
 use serde_json::{json, Value};
 
@@ -16,7 +17,15 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn open(store_path: PathBuf) -> Result<Self, cmm_memory::MemoryError> {
-        let engine = ContinuousMemoryEngine::load_or_create(&store_path)?;
+        Self::open_with_device(store_path, ComputeDevice::Auto)
+    }
+
+    pub fn open_with_device(
+        store_path: PathBuf,
+        device: ComputeDevice,
+    ) -> Result<Self, cmm_memory::MemoryError> {
+        let mut engine = ContinuousMemoryEngine::load_or_create(&store_path)?;
+        engine.set_device(device);
         Ok(Self { engine, store_path })
     }
 

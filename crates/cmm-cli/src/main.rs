@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use cmm_mcp::{apply_config, generate_config, run_http_server, Harness, McpServer};
+use cmm_core::{ComputeDevice, ComputeRuntime};
+use cmm_mcp::{
+    apply_config, generate_config, run_http_server_with_device, Harness, McpServer,
+};
 use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
 
 #[derive(Parser)]
@@ -14,6 +17,10 @@ struct Cli {
     /// Path to persistent memory store JSON file
     #[arg(long, global = true, default_value_t = default_store_path())]
     store: String,
+
+    /// Compute device backend: auto | cpu | gpu (build with `--features gpu` to enable wgpu GPU acceleration)
+    #[arg(long, global = true, default_value_t = default_device())]
+    device: String,
 
     #[command(subcommand)]
     command: Commands,
@@ -81,6 +88,12 @@ enum Commands {
     },
     /// Delete a memory by ID
     Forget { id: String },
+    /// Show active compute backend (CPU SIMD / wgpu GPU adapter)
+    Device,
+}
+
+fn default_device() -> String {
+    std::env::var("CMM_DEVICE").unwrap_or_else(|_| "auto".to_string())
 }
 
 fn default_store_path() -> String {
@@ -94,16 +107,21 @@ fn default_store_path() -> String {
 fn main() {
     let cli = Cli::parse();
     let store_path = PathBuf::from(&cli.store);
+    let device = ComputeDevice::from_str_lossy(&cli.device);
 
     match cli.command {
+        Commands::Device => {
+            let rt = ComputeRuntime::new(device);
+            println!("{}", serde_json::to_string_pretty(rt.info()).unwrap());
+        }
         Commands::Serve { stdio, http } => {
             if let Some(addr) = http {
-                if let Err(e) = run_http_server(&addr, store_path) {
+                if let Err(e) = run_http_server_with_device(&addr, store_path, device) {
                     eprintln!("HTTP server error: {e}");
                     std::process::exit(1);
                 }
             } else if stdio || true {
-                let mut srv = McpServer::open(store_path).unwrap_or_else(|e| {
+                let mut srv = McpServer::open_with_device(store_path, device).unwrap_or_else(|e| {
                     eprintln!("Failed to open memory store: {e}");
                     std::process::exit(1);
                 });
@@ -165,6 +183,7 @@ fn main() {
             importance,
         } => {
             let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            eng.set_device(device);
             let outcome = eng.remember(RememberRequest {
                 content,
                 namespace,
@@ -183,12 +202,14 @@ fn main() {
             include_superseded,
         } => {
             let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            eng.set_device(device);
             let matches = eng.recall(&query, namespace.as_deref(), top_k, include_superseded);
             eng.save(&store_path).unwrap();
             println!("{}", serde_json::to_string_pretty(&matches).unwrap());
         }
         Commands::Consolidate { ticks } => {
             let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            eng.set_device(device);
             let promoted = eng.consolidate(ticks);
             eng.save(&store_path).unwrap();
             println!(
@@ -201,7 +222,8 @@ fn main() {
             );
         }
         Commands::Telemetry => {
-            let eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            let mut eng = ContinuousMemoryEngine::load_or_create(&store_path).unwrap();
+            eng.set_device(device);
             println!("{}", serde_json::to_string_pretty(&eng.stats()).unwrap());
         }
         Commands::Inspect { namespace, limit } => {

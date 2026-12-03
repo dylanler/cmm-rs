@@ -11,15 +11,28 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 
+use cmm_core::ComputeDevice;
 use cmm_memory::{ContinuousMemoryEngine, RememberRequest};
 use serde_json::{json, Value};
 
 pub fn run_http_server(addr: &str, store_path: PathBuf) -> io::Result<()> {
+    run_http_server_with_device(addr, store_path, ComputeDevice::Auto)
+}
+
+pub fn run_http_server_with_device(
+    addr: &str,
+    store_path: PathBuf,
+    device: ComputeDevice,
+) -> io::Result<()> {
     let mut engine = ContinuousMemoryEngine::load_or_create(&store_path)
         .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+    engine.set_device(device);
 
     let listener = TcpListener::bind(addr)?;
-    eprintln!("cmm-rs HTTP bridge listening on http://{addr}");
+    eprintln!(
+        "cmm-rs HTTP bridge listening on http://{addr} (backend: {})",
+        engine.device_info().active_backend
+    );
 
     for stream in listener.incoming() {
         let mut stream = match stream {

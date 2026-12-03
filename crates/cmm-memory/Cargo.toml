@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Plug-and-play continuous agent memory engine powered by Plastic-CMM"
 
+[features]
+default = []
+gpu = ["cmm-core/gpu"]
+
 [dependencies]
 cmm-core = { workspace = true }
 serde = { workspace = true }

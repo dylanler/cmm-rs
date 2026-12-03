@@ -6,8 +6,6 @@
 //! - Character trigrams for typo tolerance and identifier subword matching
 //! - Deterministic FNV-1a signed random projection onto the unit hypersphere
 
-use std::collections::HashSet;
-
 use cmm_core::math::l2_normalize_inplace;
 
 /// Pluggable embedding interface (implement this for OpenAI, Ollama, Candle, etc.).
@@ -57,33 +55,62 @@ impl LocalHybridEmbedder {
         tokens
     }
 
-    /// Compute lexical overlap score (BM25-inspired IDF-weighted token + stem match) in [0, 1].
-    pub fn lexical_overlap(query: &str, doc: &str) -> f32 {
-        let q_toks: Vec<String> = Self::tokenize(query)
-            .into_iter()
-            .filter(|t| !is_stopword(t) && t.len() >= 2)
-            .collect();
-        if q_toks.is_empty() {
+    /// Tokenize and deduplicate a document into a sorted token list for zero-alloc recall matching.
+    pub fn tokenize_sorted_unique(text: &str) -> Vec<String> {
+        let mut toks = Self::tokenize(text);
+        toks.sort_unstable();
+        toks.dedup();
+        toks
+    }
+
+    /// Tokenize a query once into `(token, idf_weight)` pairs and total weight.
+    pub fn tokenize_query_weighted(query: &str) -> (Vec<(String, f32)>, f32) {
+        let mut out = Vec::new();
+        let mut total_weight = 0.0f32;
+        for t in Self::tokenize(query) {
+            if !is_stopword(&t) && t.len() >= 2 {
+                let w = 1.0 + (t.len().min(12) as f32) * 0.15;
+                total_weight += w;
+                out.push((t, w));
+            }
+        }
+        (out, total_weight)
+    }
+
+    /// Zero-allocation lexical overlap against a pre-tokenized, sorted document token slice.
+    #[inline]
+    pub fn lexical_overlap_pretokenized(
+        q_toks: &[(String, f32)],
+        total_weight: f32,
+        doc_tokens: &[String],
+    ) -> f32 {
+        if q_toks.is_empty() || doc_tokens.is_empty() {
             return 0.0;
         }
-        let d_toks: Vec<String> = Self::tokenize(doc);
-        let d_set: HashSet<&str> = d_toks.iter().map(|s| s.as_str()).collect();
         let mut matched_weight = 0.0f32;
-        let mut total_weight = 0.0f32;
-        for t in &q_toks {
-            // Longer/rarer identifiers carry higher weight (e.g. function/flag names)
-            let w = 1.0 + (t.len().min(12) as f32) * 0.15;
-            total_weight += w;
-            if d_set.contains(t.as_str()) {
-                matched_weight += w;
+        for (t, w) in q_toks {
+            if doc_tokens.binary_search(t).is_ok() {
+                matched_weight += *w;
             } else if t.len() >= 5 {
                 let prefix = &t[..5];
-                if d_toks.iter().any(|dt| dt.len() >= 5 && dt.starts_with(prefix)) {
-                    matched_weight += w * 0.8;
+                // Binary search to first token >= prefix; check if any starts with prefix
+                let pos = doc_tokens.partition_point(|dt| dt.as_str() < prefix);
+                if pos < doc_tokens.len() && doc_tokens[pos].starts_with(prefix) {
+                    matched_weight += *w * 0.8;
                 }
             }
         }
         (matched_weight / total_weight.max(1e-6)).clamp(0.0, 1.0)
+    }
+
+    /// Compute lexical overlap score (BM25-inspired IDF-weighted token + stem match) in [0, 1].
+    pub fn lexical_overlap(query: &str, doc: &str) -> f32 {
+        let (q_toks, total_weight) = Self::tokenize_query_weighted(query);
+        if q_toks.is_empty() {
+            return 0.0;
+        }
+        let d_toks = Self::tokenize_sorted_unique(doc);
+        Self::lexical_overlap_pretokenized(&q_toks, total_weight, &d_toks)
     }
 }
 

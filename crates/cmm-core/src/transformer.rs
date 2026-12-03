@@ -10,7 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{dot, gelu, layer_norm, linear_seq, softmax_inplace};
+use crate::device::ComputeRuntime;
+use crate::math::{dot, fma_axpy, gelu, layer_norm, softmax_inplace};
 use crate::rng::Rng;
 
 /// Interpretable cross-memory attention breakdown from a single Transformer step.
@@ -48,10 +49,11 @@ pub struct TransformerWorkspace {
     pub ffn_h: Vec<f32>,
     pub ffn_out: Vec<f32>,
     pub seq_out: Vec<f32>,
+    pub ltm_slot_read: Vec<f32>,
 }
 
 impl TransformerWorkspace {
-    pub fn ensure(&mut self, seq_len: usize, dim: usize, ffn_dim: usize) {
+    pub fn ensure(&mut self, seq_len: usize, dim: usize, ffn_dim: usize, m_ltm: usize) {
         let sd = seq_len * dim;
         if self.seq_in.len() != sd {
             self.seq_in.resize(sd, 0.0);
@@ -71,6 +73,9 @@ impl TransformerWorkspace {
         }
         if self.ffn_h.len() != seq_len * ffn_dim {
             self.ffn_h.resize(seq_len * ffn_dim, 0.0);
+        }
+        if self.ltm_slot_read.len() != m_ltm {
+            self.ltm_slot_read.resize(m_ltm, 0.0);
         }
     }
 }
@@ -128,6 +133,7 @@ impl TransformerBlock {
         seq_len: usize,
         m_ltm: usize,
         m_stm: usize,
+        runtime: &ComputeRuntime,
         ws: &mut TransformerWorkspace,
     ) -> AttentionTelemetry {
         let d = self.dim;
@@ -146,12 +152,13 @@ impl TransformerBlock {
             );
         }
 
-        // 2. Q, K, V projections
-        linear_seq(&ws.norm1, &self.wq, None, &mut ws.q, seq_len, d, d);
-        linear_seq(&ws.norm1, &self.wk, None, &mut ws.k, seq_len, d, d);
-        linear_seq(&ws.norm1, &self.wv, None, &mut ws.v, seq_len, d, d);
+        // 2. Q, K, V projections (register-blocked AVX2 or GPU WGSL)
+        runtime.linear_seq(&ws.norm1, &self.wq, None, &mut ws.q, seq_len, d, d);
+        runtime.linear_seq(&ws.norm1, &self.wk, None, &mut ws.k, seq_len, d, d);
+        runtime.linear_seq(&ws.norm1, &self.wv, None, &mut ws.v, seq_len, d, d);
 
         ws.attn_out.fill(0.0);
+        ws.ltm_slot_read.fill(0.0);
 
         let mut stm_to_ltm = 0.0f32;
         let mut ltm_to_stm = 0.0f32;
@@ -159,7 +166,6 @@ impl TransformerBlock {
         let mut ltm_to_sink = 0.0f32;
         let mut stm_to_stm = 0.0f32;
         let mut ltm_to_ltm = 0.0f32;
-        let mut ltm_slot_read = vec![0.0f32; m_ltm];
 
         let ltm_start = 1;
         let stm_start = 1 + m_ltm;
@@ -181,7 +187,7 @@ impl TransformerBlock {
                     for j in ltm_start..stm_start {
                         let w = ws.attn_scores[j];
                         stm_to_ltm += w;
-                        ltm_slot_read[j - ltm_start] += w;
+                        ws.ltm_slot_read[j - ltm_start] += w;
                     }
                     for j in stm_start..seq_len {
                         stm_to_stm += ws.attn_scores[j];
@@ -196,20 +202,18 @@ impl TransformerBlock {
                     }
                 }
 
-                // Weighted sum over values
+                // Weighted sum over values using SIMD FMA axpy
                 let out_i = &mut ws.attn_out[i * d + h_off..i * d + h_off + hd];
                 for j in 0..seq_len {
                     let w = ws.attn_scores[j];
                     let vj = &ws.v[j * d + h_off..j * d + h_off + hd];
-                    for k in 0..hd {
-                        out_i[k] += w * vj[k];
-                    }
+                    fma_axpy(out_i, vj, w);
                 }
             }
         }
 
         // 4. Output projection + residual
-        linear_seq(&ws.attn_out, &self.wo, None, &mut ws.proj_out, seq_len, d, d);
+        runtime.linear_seq(&ws.attn_out, &self.wo, None, &mut ws.proj_out, seq_len, d, d);
         for idx in 0..seq_len * d {
             ws.mid[idx] = ws.seq_in[idx] + ws.proj_out[idx];
         }
@@ -224,7 +228,7 @@ impl TransformerBlock {
                 1e-5,
             );
         }
-        linear_seq(
+        runtime.linear_seq(
             &ws.norm2,
             &self.w_ff1,
             Some(&self.b_ff1),
@@ -236,7 +240,7 @@ impl TransformerBlock {
         for x in ws.ffn_h.iter_mut() {
             *x = gelu(*x);
         }
-        linear_seq(
+        runtime.linear_seq(
             &ws.ffn_h,
             &self.w_ff2,
             Some(&self.b_ff2),
@@ -252,7 +256,7 @@ impl TransformerBlock {
         // Normalize telemetry by (num_heads * num_queries)
         let stm_denom = (nh * m_stm.max(1)) as f32;
         let ltm_denom = (nh * m_ltm.max(1)) as f32;
-        for v in ltm_slot_read.iter_mut() {
+        for v in ws.ltm_slot_read.iter_mut() {
             *v /= stm_denom;
         }
 
@@ -263,7 +267,7 @@ impl TransformerBlock {
             ltm_to_sink: if m_ltm > 0 { ltm_to_sink / ltm_denom } else { 0.0 },
             stm_to_stm: stm_to_stm / stm_denom,
             ltm_to_ltm: if m_ltm > 0 { ltm_to_ltm / ltm_denom } else { 0.0 },
-            ltm_slot_read_mass: ltm_slot_read,
+            ltm_slot_read_mass: ws.ltm_slot_read.clone(),
         }
     }
 
@@ -324,12 +328,13 @@ impl MemoryTransformer {
         m_stm: usize,
         ltm_out: &mut [f32],
         stm_out: &mut [f32],
+        runtime: &ComputeRuntime,
         ws: &mut TransformerWorkspace,
     ) -> AttentionTelemetry {
         let d = self.dim;
         let seq_len = 1 + m_ltm + m_stm;
         let ffn_dim = self.blocks[0].ffn_dim;
-        ws.ensure(seq_len, d, ffn_dim);
+        ws.ensure(seq_len, d, ffn_dim, m_ltm);
 
         // Pack [sink, LTM + type_emb, STM + type_emb]
         ws.seq_in[0..d].copy_from_slice(&self.sink_token);
@@ -353,7 +358,7 @@ impl MemoryTransformer {
             if layer_idx > 0 {
                 ws.seq_in.copy_from_slice(&ws.seq_out);
             }
-            last_telemetry = block.forward(seq_len, m_ltm, m_stm, ws);
+            last_telemetry = block.forward(seq_len, m_ltm, m_stm, runtime, ws);
         }
 
         if m_ltm > 0 {

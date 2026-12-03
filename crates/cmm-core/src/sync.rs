@@ -94,6 +94,9 @@ pub struct DensePlasticState {
     pub p_tilde: Vec<f32>,
     /// Learned plasticity strength scalar `beta`.
     pub beta: f32,
+    /// Cached squared Frobenius norm `||P_tilde||_F^2` updated incrementally in `update()`.
+    #[serde(default)]
+    pub p_norm_sq: f32,
 }
 
 impl DensePlasticState {
@@ -109,28 +112,33 @@ impl DensePlasticState {
             retention,
             p_tilde: vec![0.0; dim * dim],
             beta,
+            p_norm_sq: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
         self.p_tilde.fill(0.0);
+        self.p_norm_sq = 0.0;
     }
 
-    /// Update `P_tilde` with synchronization outer product `z * z^T` scaled by `surprise_gain`.
-    /// When `surprise_gain == 1.0`, this is exact Sakana AI Plastic CTM Equation (6).
-    /// When `surprise_gain` is modulated by novelty/surprise, this implements our Plastic-CMM upgrade.
+    /// Update `P_tilde` with synchronization outer product `z * z^T` scaled by `surprise_gain`,
+    /// maintaining `p_norm_sq` incrementally in the same cache pass.
     pub fn update(&mut self, z: &[f32], surprise_gain: f32) {
         debug_assert_eq!(z.len(), self.dim);
         let d = self.dim;
+        let mut norm_sq = 0.0f32;
         for i in 0..d {
             let zi = z[i] * surprise_gain;
             let row_off = i * d;
             let p_row = &mut self.p_tilde[row_off..row_off + d];
             let r_row = &self.retention[row_off..row_off + d];
             for j in 0..d {
-                p_row[j] = r_row[j] * p_row[j] + zi * z[j];
+                let v = r_row[j] * p_row[j] + zi * z[j];
+                p_row[j] = v;
+                norm_sq += v * v;
             }
         }
+        self.p_norm_sq = norm_sq;
     }
 
     /// Compute Frobenius-rescaled effective weight matrix `G^t = (W + P^t) / ||W + P^t||_F`
@@ -149,7 +157,11 @@ impl DensePlasticState {
             return 0.0;
         }
 
-        let p_norm = crate::math::l2_norm(&self.p_tilde);
+        let p_norm = if self.p_norm_sq > 0.0 {
+            self.p_norm_sq.sqrt()
+        } else {
+            crate::math::l2_norm(&self.p_tilde)
+        };
         if p_norm < 1e-8 {
             let inv = 1.0 / w_norm.max(1e-8);
             for i in 0..w_slow.len() {

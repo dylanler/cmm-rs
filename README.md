@@ -187,10 +187,10 @@ Evaluates needle-in-a-haystack recall, preference retention, contradiction super
 
 | Memory System | Recall@1 (%) | Recall@3 (%) | MRR | Contradiction Resolution (%) | Avg Recall (µs) |
 |---|---:|---:|---:|---:|---:|
-| Sliding Window (Last 16 Turns) | 0.0 | 0.0 | 0.000 | 0.0 | 15.8 |
-| Flat Vector Cosine Store | 50.0 | 70.0 | 0.583 | 33.3 | 9.3 |
-| Flat Lexical Store | 70.0 | 100.0 | 0.850 | 33.3 | 85.1 |
-| **Plastic-CMM (`cmm-rs`)** | **90.0** | **100.0** | **0.950** | **100.0** | **90.4** |
+| Sliding Window (Last 16 Turns) | 0.0 | 0.0 | 0.000 | 0.0 | 17.7 |
+| Flat Vector Cosine Store | 50.0 | 70.0 | 0.583 | 33.3 | 8.0 |
+| Flat Lexical Store | 70.0 | 100.0 | 0.850 | 33.3 | 112.2 |
+| **Plastic-CMM (`cmm-rs`)** | **90.0** | **100.0** | **0.950** | **100.0** | **30.6** |
 
 ### 4. Interpretable Attention & Surprise Telemetry
 
@@ -200,18 +200,50 @@ Mirrors Figure 12 of the CMM paper: `Plastic-CMM` exposes live attention routing
 
 ### 5. Rust AVX2+FMA SIMD Optimization & Latency Scaling
 
-Measured on a single x86_64 AVX2+FMA core (`--release`, LTO fat, `target-cpu=native`).
+Measured on a single x86_64 AVX2+FMA core (`--release`, LTO fat, `target-cpu=native`), using 4-row register-blocked AVX2+FMA GEMM/GEMV, zero-allocation recurrent cell scratch buffers, fast Padé `tanh`/`GELU`, incremental Frobenius plasticity tracking, and contiguous pre-tokenized recall indexing.
 
 ![Rust AVX2+FMA SIMD Speedup and Latency](docs/charts/05_rust_performance_simd.png)
 
 | Benchmark | Metric | Result |
 |---|---|---|
-| Explicit AVX2+FMA GEMV (`D=64`) | Speedup vs naive loop | **10.84×** (222 ns vs 2,218 ns) |
-| Explicit AVX2+FMA GEMV (`D=256`) | Speedup vs naive loop | **9.84×** (3.8 µs vs 37.5 µs) |
-| `Plastic-CMM` Neural Step (`D=32`) | Latency / Throughput | **63.3 µs/step** (~15,810 steps/sec) |
-| `Plastic-CMM` Neural Step (`D=64`) | Latency / Throughput | **121.9 µs/step** (~8,202 steps/sec) |
-| Agent `remember()` (50–1,000 memories) | Median (p50) Latency | **140–156 µs** (constant $O(1)$ neural step) |
-| Agent `recall()` (50 / 200 / 1,000 memories) | Median (p50) Latency | **88 µs / 284 µs / 1.51 ms** |
+| 4-Row Blocked AVX2+FMA GEMV (`D=64`) | Speedup vs naive loop | **12.46×** (171 ns vs 2,124 ns) |
+| 4-Row Blocked AVX2+FMA GEMV (`D=256`) | Speedup vs naive loop | **16.07×** (2.21 µs vs 35.46 µs) |
+| `Plastic-CMM` Neural Step (`D=32`) | Latency / Throughput | **38.3 µs/step** (~26,135 steps/sec) |
+| `Plastic-CMM` Neural Step (`D=64`) | Latency / Throughput | **67.0 µs/step** (~14,933 steps/sec) |
+| Agent `remember()` (50–1,000 memories) | Median (p50) Latency | **69.4–76.6 µs** (constant $O(1)$ neural step) |
+| Agent `recall()` (50 / 200 / 1,000 memories) | Median (p50) Latency | **22.8 µs / 74.2 µs / 370.8 µs** |
+
+---
+
+## Optional GPU Acceleration (`--features gpu`)
+
+`cmm-rs` stays **zero-GPU-dependency by default** so it builds fast anywhere and runs in microseconds on CPU. Users with NVIDIA (Vulkan), AMD (Vulkan), Apple Silicon (Metal), or Windows (DX12) GPUs can opt into cross-platform **`wgpu`** GPU compute shaders for large Memory Transformer layers and batched memory-store recall:
+
+```bash
+# Build with optional cross-platform GPU compute support (Vulkan / Metal / DX12)
+RUSTFLAGS="-C target-cpu=native" cargo build --release --features gpu --bin cmm
+
+# Inspect detected CPU SIMD and GPU adapter
+./target/release/cmm device
+
+# Select compute device via CLI flag or CMM_DEVICE env var: auto | cpu | gpu
+./target/release/cmm --device auto serve --stdio   # Uses discrete/integrated GPU for large ops, CPU for tiny ops
+./target/release/cmm --device gpu  serve --stdio   # Prefer GPU compute shaders (lowers offload threshold)
+./target/release/cmm --device cpu  serve --stdio   # Force CPU AVX2+FMA / NEON path
+```
+
+In Rust library code:
+
+```rust
+use cmm_core::{CmmConfig, ComputeDevice};
+use cmm_memory::ContinuousMemoryEngine;
+
+let cfg = CmmConfig::agent_default().with_device(ComputeDevice::Gpu);
+let mut engine = ContinuousMemoryEngine::new(cfg);
+println!("Active backend: {}", engine.device_info().active_backend);
+```
+
+> In `auto` mode, `cmm-rs` skips CPU-emulated software rasterizers (e.g. Mesa `llvmpipe`) and automatically falls back to register-blocked AVX2+FMA / NEON CPU kernels when no hardware GPU is present or when workloads are below the GPU dispatch threshold.
 
 ---
 

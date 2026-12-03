@@ -6,6 +6,7 @@
 //! - Differentiable Plastic Recurrent Neural Networks (TMLR 2026)
 
 pub mod cells;
+pub mod device;
 pub mod math;
 pub mod nlm;
 pub mod rng;
@@ -16,4 +17,5 @@ pub use cells::{
     CmmCell, CmmConfig, CtmCell, LstmCell, PlasticCmmCell, PlasticCtmCell, StepOutput,
     StepTelemetry,
 };
+pub use device::{ComputeDevice, ComputeRuntime, DeviceInfo};
 pub use transformer::AttentionTelemetry;

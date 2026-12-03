@@ -9,6 +9,10 @@ description = "Comprehensive research, agentic memory, and performance evaluatio
 name = "cmm-eval"
 path = "src/main.rs"
 
+[features]
+default = []
+gpu = ["cmm-core/gpu", "cmm-memory/gpu"]
+
 [dependencies]
 cmm-core = { workspace = true }
 cmm-memory = { workspace = true }

@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "MCP server (stdio JSON-RPC 2.0), HTTP bridge, and harness auto-configurator for Claude Code, Codex, T3 Code, Antigravity, and Cursor"
 
+[features]
+default = []
+gpu = ["cmm-core/gpu", "cmm-memory/gpu"]
+
 [dependencies]
 cmm-core = { workspace = true }
 cmm-memory = { workspace = true }

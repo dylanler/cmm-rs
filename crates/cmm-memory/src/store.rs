@@ -7,13 +7,12 @@
 //! - Key/entity-aware contradiction superseding (updates stale facts cleanly)
 //! - Atomic disk persistence & full interpretable telemetry
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use cmm_core::math::cosine_similarity;
-use cmm_core::{CmmConfig, PlasticCmmCell, StepTelemetry};
+use cmm_core::math::{cosine_similarity, l2_norm};
+use cmm_core::{CmmConfig, ComputeDevice, DeviceInfo, PlasticCmmCell, StepTelemetry};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -145,7 +144,75 @@ pub struct EngineStats {
     pub total_steps: u64,
     pub total_recalls: u64,
     pub namespaces: Vec<String>,
+    pub device: DeviceInfo,
     pub last_telemetry: StepTelemetry,
+}
+
+/// Contiguous SIMD/GPU-friendly index built lazily in RAM and kept in sync with `records`.
+#[derive(Clone, Debug, Default)]
+struct MemoryIndex {
+    /// Number of indexed records; if != records.len() we rebuild lazily (e.g. after JSON load).
+    indexed_len: usize,
+    emb_dim: usize,
+    sync_dim: usize,
+    /// Contiguous row-major unit-normalized embeddings `(N, emb_dim)`.
+    emb_matrix: Vec<f32>,
+    /// Contiguous row-major unit-normalized sync signatures `(N, sync_dim)`.
+    sync_matrix: Vec<f32>,
+    /// Pre-tokenized, sorted unique tokens per record for zero-alloc lexical overlap.
+    doc_tokens: Vec<Vec<String>>,
+    /// Reusable score scratch buffers.
+    sem_scores: Vec<f32>,
+    sync_scores: Vec<f32>,
+}
+
+impl MemoryIndex {
+    fn clear(&mut self) {
+        self.indexed_len = 0;
+        self.emb_matrix.clear();
+        self.sync_matrix.clear();
+        self.doc_tokens.clear();
+    }
+
+    fn push_record(&mut self, rec: &MemoryRecord, emb_dim: usize, sync_dim: usize) {
+        self.emb_dim = emb_dim;
+        self.sync_dim = sync_dim;
+        append_normalized(&mut self.emb_matrix, &rec.embedding, emb_dim);
+        append_normalized(&mut self.sync_matrix, &rec.sync_signature, sync_dim);
+        self.doc_tokens
+            .push(LocalHybridEmbedder::tokenize_sorted_unique(&rec.content));
+        self.indexed_len += 1;
+    }
+
+    fn ensure_built(&mut self, records: &[MemoryRecord], emb_dim: usize, sync_dim: usize) {
+        if self.indexed_len == records.len() && self.emb_dim == emb_dim && self.sync_dim == sync_dim
+        {
+            return;
+        }
+        self.clear();
+        self.emb_dim = emb_dim;
+        self.sync_dim = sync_dim;
+        self.emb_matrix.reserve(records.len() * emb_dim);
+        self.sync_matrix.reserve(records.len() * sync_dim);
+        self.doc_tokens.reserve(records.len());
+        for rec in records {
+            self.push_record(rec, emb_dim, sync_dim);
+        }
+    }
+}
+
+#[inline]
+fn append_normalized(dst: &mut Vec<f32>, src: &[f32], dim: usize) {
+    let start = dst.len();
+    dst.resize(start + dim, 0.0);
+    let n = src.len().min(dim);
+    let norm = l2_norm(&src[..n]);
+    if norm > 1e-8 {
+        let inv = 1.0 / norm;
+        for i in 0..n {
+            dst[start + i] = src[i] * inv;
+        }
+    }
 }
 
 /// Persistent serializable state of the Continuous Memory Engine.
@@ -158,6 +225,8 @@ pub struct ContinuousMemoryEngine {
     pub total_recalls: u64,
     pub last_telemetry: StepTelemetry,
     next_id: u64,
+    #[serde(skip)]
+    index: MemoryIndex,
 }
 
 impl ContinuousMemoryEngine {
@@ -170,11 +239,20 @@ impl ContinuousMemoryEngine {
             total_recalls: 0,
             last_telemetry: StepTelemetry::default(),
             next_id: 1,
+            index: MemoryIndex::default(),
         }
     }
 
     pub fn default_agent() -> Self {
         Self::new(CmmConfig::agent_default())
+    }
+
+    pub fn set_device(&mut self, device: ComputeDevice) {
+        self.cell.set_device(device);
+    }
+
+    pub fn device_info(&self) -> &DeviceInfo {
+        self.cell.device_info()
     }
 
     pub fn load_or_create<P: AsRef<Path>>(path: P) -> Result<Self, MemoryError> {
@@ -282,7 +360,15 @@ impl ContinuousMemoryEngine {
             sync_signature: step_out.sync,
             superseded_by: None,
         };
+        let emb_dim = self.cell.cfg.input_dim;
+        let sync_dim = self.cell.cfg.sync_pairs;
+        let had_index = self.index.indexed_len == self.records.len() && self.index.emb_dim == emb_dim;
         self.records.push(rec);
+        if had_index {
+            if let Some(last) = self.records.last() {
+                self.index.push_record(last, emb_dim, sync_dim);
+            }
+        }
         self.enforce_stm_capacity();
 
         RememberOutcome {
@@ -295,8 +381,8 @@ impl ContinuousMemoryEngine {
         }
     }
 
-    /// Recall top-k relevant memories using hybrid semantic + lexical + synchronization
-    /// resonance + salience scoring.
+    /// Recall top-k relevant memories using contiguous SIMD/GPU batch scoring +
+    /// pre-tokenized lexical overlap + synchronization resonance + salience scoring.
     pub fn recall(
         &mut self,
         query: &str,
@@ -304,15 +390,64 @@ impl ContinuousMemoryEngine {
         top_k: usize,
         include_superseded: bool,
     ) -> Vec<RecallMatch> {
+        let n = self.records.len();
+        if n == 0 || top_k == 0 {
+            self.total_recalls += 1;
+            return Vec::new();
+        }
+
+        let emb_dim = self.cell.cfg.input_dim;
+        let sync_dim = self.cell.cfg.sync_pairs;
+        self.index.ensure_built(&self.records, emb_dim, sync_dim);
+
         let embedder = self.embedder();
         let q_emb = embedder.embed(query);
 
-        // Fast read-only Plastic-CMM probe (zero Transformer clone, sub-50us!)
-        let (q_sync, ltm_scores_vec) = self.cell.probe_query(&q_emb);
-        let ltm_slot_scores: HashMap<usize, f32> = ltm_scores_vec.into_iter().collect();
+        // Fast read-only Plastic-CMM probe (zero Transformer clone)
+        let (mut q_sync, ltm_scores_vec) = self.cell.probe_query(&q_emb);
+        let q_sync_norm = l2_norm(&q_sync);
+        if q_sync_norm > 1e-8 {
+            let inv = 1.0 / q_sync_norm;
+            for v in q_sync.iter_mut() {
+                *v *= inv;
+            }
+        }
 
+        // Dense slot score lookup array (eliminates HashMap overhead)
+        let mut ltm_slot_scores = [0.0f32; 128];
+        for (slot, s) in ltm_scores_vec {
+            if slot < ltm_slot_scores.len() {
+                ltm_slot_scores[slot] = s.max(0.0);
+            }
+        }
+
+        // Contiguous SIMD/GPU batched dot products over all records
+        if self.index.sem_scores.len() != n {
+            self.index.sem_scores.resize(n, 0.0);
+            self.index.sync_scores.resize(n, 0.0);
+        }
+        let runtime = self.cell.runtime();
+        runtime.batch_dot(
+            &self.index.emb_matrix,
+            &q_emb,
+            &mut self.index.sem_scores,
+            n,
+            emb_dim,
+        );
+        runtime.batch_dot(
+            &self.index.sync_matrix,
+            &q_sync,
+            &mut self.index.sync_scores,
+            n,
+            sync_dim,
+        );
+
+        // Tokenize query ONCE
+        let (q_toks, q_total_weight) = LocalHybridEmbedder::tokenize_query_weighted(query);
         let now = unix_now();
-        let mut scored: Vec<(usize, RecallMatch)> = Vec::new();
+
+        // Lightweight candidate scoring (zero String cloning until top_k selection)
+        let mut candidates: Vec<(usize, f32, f32, f32, f32)> = Vec::with_capacity(n);
 
         for (idx, rec) in self.records.iter().enumerate() {
             if !include_superseded && rec.superseded_by.is_some() {
@@ -324,16 +459,19 @@ impl ContinuousMemoryEngine {
                 }
             }
 
-            let sem = cosine_similarity(&q_emb, &rec.embedding).max(0.0);
-            let lex = LocalHybridEmbedder::lexical_overlap(query, &rec.content);
-            let sync_sim = cosine_similarity(&q_sync, &rec.sync_signature).max(0.0);
-            let ltm_slot_sim = ltm_slot_scores
-                .get(&rec.ltm_slot)
-                .copied()
-                .unwrap_or(0.0)
-                .max(0.0);
+            let sem = self.index.sem_scores[idx].max(0.0);
+            let lex = LocalHybridEmbedder::lexical_overlap_pretokenized(
+                &q_toks,
+                q_total_weight,
+                &self.index.doc_tokens[idx],
+            );
+            let sync_sim = self.index.sync_scores[idx].max(0.0);
+            let ltm_slot_sim = if rec.ltm_slot < ltm_slot_scores.len() {
+                ltm_slot_scores[rec.ltm_slot]
+            } else {
+                0.0
+            };
 
-            // Recency & reinforcement bonus (gentle so old critical facts aren't buried)
             let age_hours = now.saturating_sub(rec.last_recalled_at) as f32 / 3600.0;
             let recency = 1.0 / (1.0 + 0.01 * age_hours);
             let reinforce = ((rec.recall_count as f32 + 1.0).ln() * 0.04).min(0.15);
@@ -342,7 +480,6 @@ impl ContinuousMemoryEngine {
                 MemoryTier::ShortTerm => 0.02,
             };
 
-            // Hybrid weighted score
             let score = 0.42 * sem
                 + 0.34 * lex
                 + 0.08 * sync_sim
@@ -352,42 +489,41 @@ impl ContinuousMemoryEngine {
                 + reinforce
                 + tier_bonus;
 
-            scored.push((
-                idx,
-                RecallMatch {
-                    id: rec.id.clone(),
-                    namespace: rec.namespace.clone(),
-                    content: rec.content.clone(),
-                    kind: rec.kind.clone(),
-                    tier: rec.tier.clone(),
-                    key: rec.key.clone(),
-                    tags: rec.tags.clone(),
-                    score,
-                    semantic_score: sem,
-                    lexical_score: lex,
-                    sync_score: sync_sim,
-                    recall_count: rec.recall_count,
-                },
-            ));
+            candidates.push((idx, score, sem, lex, sync_sim));
         }
 
-        scored.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
-        scored.truncate(top_k);
+        if candidates.len() > top_k {
+            candidates.select_nth_unstable_by(top_k - 1, |a, b| b.1.total_cmp(&a.1));
+            candidates.truncate(top_k);
+        }
+        candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-        // Reinforce recalled records (CLS recall-driven consolidation!)
+        // Reinforce only the final top_k winners and materialize RecallMatch structs
         self.total_recalls += 1;
-        for (idx, m) in &mut scored {
-            let rec = &mut self.records[*idx];
+        let mut results = Vec::with_capacity(candidates.len());
+        for (idx, score, sem, lex, sync_sim) in candidates {
+            let rec = &mut self.records[idx];
             rec.recall_count += 1;
             rec.last_recalled_at = now;
             if rec.tier == MemoryTier::ShortTerm && rec.recall_count >= 2 {
                 rec.tier = MemoryTier::LongTerm;
-                m.tier = MemoryTier::LongTerm;
             }
-            m.recall_count = rec.recall_count;
+            results.push(RecallMatch {
+                id: rec.id.clone(),
+                namespace: rec.namespace.clone(),
+                content: rec.content.clone(),
+                kind: rec.kind.clone(),
+                tier: rec.tier.clone(),
+                key: rec.key.clone(),
+                tags: rec.tags.clone(),
+                score,
+                semantic_score: sem,
+                lexical_score: lex,
+                sync_score: sync_sim,
+                recall_count: rec.recall_count,
+            });
         }
-
-        scored.into_iter().map(|(_, m)| m).collect()
+        results
     }
 
     /// Run a "sleep" consolidation pass:
@@ -415,7 +551,12 @@ impl ContinuousMemoryEngine {
     pub fn forget(&mut self, id: &str) -> bool {
         let before = self.records.len();
         self.records.retain(|r| r.id != id);
-        self.records.len() < before
+        if self.records.len() < before {
+            self.index.clear();
+            true
+        } else {
+            false
+        }
     }
 
     /// Reset neural state and optionally clear all records.
@@ -423,6 +564,7 @@ impl ContinuousMemoryEngine {
         self.cell.reset();
         if clear_records {
             self.records.clear();
+            self.index.clear();
         }
     }
 
@@ -452,6 +594,7 @@ impl ContinuousMemoryEngine {
             total_steps: self.total_steps,
             total_recalls: self.total_recalls,
             namespaces: ns_set.into_iter().collect(),
+            device: self.cell.device_info().clone(),
             last_telemetry: self.last_telemetry.clone(),
         }
     }
@@ -475,6 +618,7 @@ impl ContinuousMemoryEngine {
                 idx += 1;
                 keep
             });
+            self.index.clear();
         }
     }
 }

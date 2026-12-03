@@ -9,11 +9,47 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{gemv_bias, l2_norm, layer_norm_simple_inplace, sigmoid};
+use crate::device::{ComputeDevice, ComputeRuntime, DeviceInfo};
+use crate::math::{fast_tanh, gemv_bias, l2_norm, layer_norm_simple_inplace, sigmoid};
 use crate::nlm::NeuronLevelModels;
 use crate::rng::Rng;
 use crate::sync::{DensePlasticState, PairedSynchronization};
 use crate::transformer::{AttentionTelemetry, MemoryTransformer, TransformerWorkspace};
+
+/// Reusable scratch buffers for zero-allocation recurrent cell steps.
+#[derive(Clone, Debug, Default)]
+struct CellScratch {
+    concat: Vec<f32>,
+    proj: Vec<f32>,
+    a_t: Vec<f32>,
+    ltm_tilde: Vec<f32>,
+    stm_tilde: Vec<f32>,
+    z_next: Vec<f32>,
+    sync_out: Vec<f32>,
+}
+
+impl CellScratch {
+    #[inline]
+    fn ensure(&mut self, concat_dim: usize, dim: usize, m_ltm: usize, m_stm: usize, sync_pairs: usize) {
+        if self.concat.len() != concat_dim {
+            self.concat.resize(concat_dim, 0.0);
+        }
+        if self.proj.len() != dim {
+            self.proj.resize(dim, 0.0);
+            self.a_t.resize(dim, 0.0);
+            self.z_next.resize(dim, 0.0);
+        }
+        if self.ltm_tilde.len() != m_ltm * dim {
+            self.ltm_tilde.resize(m_ltm * dim, 0.0);
+        }
+        if self.stm_tilde.len() != m_stm * dim {
+            self.stm_tilde.resize(m_stm * dim, 0.0);
+        }
+        if self.sync_out.len() != sync_pairs {
+            self.sync_out.resize(sync_pairs, 0.0);
+        }
+    }
+}
 
 /// Configuration for CTM / CMM / Plastic-CTM / Plastic-CMM architectures.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -40,6 +76,9 @@ pub struct CmmConfig {
     pub sink_gate_threshold: f32,
     /// Surprise modulation gain for plasticity (Plastic-CMM).
     pub surprise_gain: f32,
+    /// Compute device preference (`auto`, `cpu`, or `gpu` when compiled with `--features gpu`).
+    #[serde(default)]
+    pub device: ComputeDevice,
     /// Deterministic initialization seed.
     pub seed: u64,
 }
@@ -65,6 +104,7 @@ impl CmmConfig {
             plasticity_beta: 0.35,
             sink_gate_threshold: 0.45,
             surprise_gain: 1.5,
+            device: ComputeDevice::Auto,
             seed: 42,
         }
     }
@@ -83,8 +123,14 @@ impl CmmConfig {
             plasticity_beta: 0.40,
             sink_gate_threshold: 0.45,
             surprise_gain: 1.6,
+            device: ComputeDevice::Auto,
             seed: 1337,
         }
+    }
+
+    pub fn with_device(mut self, device: ComputeDevice) -> Self {
+        self.device = device;
+        self
     }
 }
 
@@ -270,6 +316,10 @@ pub struct CmmCell {
     pub z: Vec<f32>,
     #[serde(skip)]
     ws: TransformerWorkspace,
+    #[serde(skip)]
+    scratch: CellScratch,
+    #[serde(skip)]
+    runtime: ComputeRuntime,
 }
 
 impl CmmCell {
@@ -278,6 +328,7 @@ impl CmmCell {
         let concat_dim = cfg.dim + cfg.input_dim;
         let m_ltm = if stm_only { 0 } else { cfg.m_ltm };
         let ltm_init = rng.normal_vec(m_ltm * cfg.dim, 0.02);
+        let runtime = ComputeRuntime::new(cfg.device);
         Self {
             w_syn: rng.xavier_vec(cfg.dim, concat_dim),
             b_syn: vec![0.0; cfg.dim],
@@ -289,9 +340,16 @@ impl CmmCell {
             ltm_init,
             z: vec![0.0; cfg.dim],
             ws: TransformerWorkspace::default(),
+            scratch: CellScratch::default(),
+            runtime,
             cfg,
             stm_only,
         }
+    }
+
+    pub fn set_device(&mut self, device: ComputeDevice) {
+        self.cfg.device = device;
+        self.runtime = ComputeRuntime::new(device);
     }
 
     pub fn reset(&mut self) {
@@ -304,48 +362,53 @@ impl CmmCell {
     pub fn step(&mut self, obs: &[f32]) -> StepOutput {
         let d = self.cfg.dim;
         let m_ltm = if self.stm_only { 0 } else { self.cfg.m_ltm };
+        let concat_dim = d + self.cfg.input_dim;
+        self.scratch
+            .ensure(concat_dim, d, m_ltm, self.cfg.m_stm, self.cfg.sync_pairs);
 
-        let mut concat = Vec::with_capacity(d + self.cfg.input_dim);
-        concat.extend_from_slice(&self.z);
-        concat.extend_from_slice(obs);
+        self.scratch.concat[..d].copy_from_slice(&self.z);
+        self.scratch.concat[d..].copy_from_slice(obs);
 
-        let mut a_t = vec![0.0f32; d];
-        gemv_bias(&self.w_syn, &concat, Some(&self.b_syn), &mut a_t, d, concat.len());
-        layer_norm_simple_inplace(&mut a_t, 1e-5);
+        gemv_bias(
+            &self.w_syn,
+            &self.scratch.concat,
+            Some(&self.b_syn),
+            &mut self.scratch.a_t,
+            d,
+            concat_dim,
+        );
+        layer_norm_simple_inplace(&mut self.scratch.a_t, 1e-5);
 
         // Append a^t to rolling STM A^t (note: raw A^t stays rolling, A_tilde^t is discarded after NLMs!)
         self.stm.copy_within(d.., 0);
-        self.stm[(self.cfg.m_stm - 1) * d..].copy_from_slice(&a_t);
+        self.stm[(self.cfg.m_stm - 1) * d..].copy_from_slice(&self.scratch.a_t);
 
         // Eq (4): s_tilde, B_tilde, A_tilde = Transformer(s, B^{t-1}, A^t)
-        let mut ltm_next = vec![0.0f32; m_ltm * d];
-        let mut stm_tilde = vec![0.0f32; self.cfg.m_stm * d];
         let attn_tel = self.transformer.forward(
             &self.ltm,
             m_ltm,
             &self.stm,
             self.cfg.m_stm,
-            &mut ltm_next,
-            &mut stm_tilde,
+            &mut self.scratch.ltm_tilde,
+            &mut self.scratch.stm_tilde,
+            &self.runtime,
             &mut self.ws,
         );
 
         if m_ltm > 0 {
-            self.ltm.copy_from_slice(&ltm_next);
+            self.ltm.copy_from_slice(&self.scratch.ltm_tilde);
         }
 
         // NLMs run on transformed STM A_tilde^t
-        let mut z_next = vec![0.0f32; d];
-        self.nlms.forward(&stm_tilde, &mut z_next);
-        self.z.copy_from_slice(&z_next);
+        self.nlms.forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
+        self.z.copy_from_slice(&self.scratch.z_next);
 
-        let mut sync_out = vec![0.0f32; self.cfg.sync_pairs];
-        self.sync.update(&self.z, &mut sync_out);
+        self.sync.update(&self.z, &mut self.scratch.sync_out);
 
         let ltm_util = compute_ltm_utilization(&self.ltm, m_ltm, d);
         StepOutput {
-            state: z_next,
-            sync: sync_out,
+            state: self.scratch.z_next.clone(),
+            sync: self.scratch.sync_out.clone(),
             telemetry: StepTelemetry {
                 attention: attn_tel,
                 plasticity_ratio: 0.0,
@@ -500,6 +563,10 @@ pub struct PlasticCmmCell {
     ws: TransformerWorkspace,
     #[serde(skip)]
     g_buf: Vec<f32>,
+    #[serde(skip)]
+    scratch: CellScratch,
+    #[serde(skip)]
+    runtime: ComputeRuntime,
 }
 
 impl PlasticCmmCell {
@@ -509,6 +576,7 @@ impl PlasticCmmCell {
         let w_slow = rng.xavier_vec(cfg.dim, cfg.dim);
         let w_slow_norm = l2_norm(&w_slow);
         let ltm_init = rng.normal_vec(cfg.m_ltm * cfg.dim, 0.02);
+        let runtime = ComputeRuntime::new(cfg.device);
         Self {
             w_down: rng.xavier_vec(cfg.dim, concat_dim),
             w_slow,
@@ -526,10 +594,25 @@ impl PlasticCmmCell {
             z: vec![0.0; cfg.dim],
             ws: TransformerWorkspace::default(),
             g_buf: vec![0.0; cfg.dim * cfg.dim],
+            scratch: CellScratch::default(),
+            runtime,
             plasticity_enabled: true,
             sink_gating_enabled: true,
             cfg,
         }
+    }
+
+    pub fn set_device(&mut self, device: ComputeDevice) {
+        self.cfg.device = device;
+        self.runtime = ComputeRuntime::new(device);
+    }
+
+    pub fn runtime(&self) -> &ComputeRuntime {
+        &self.runtime
+    }
+
+    pub fn device_info(&self) -> &DeviceInfo {
+        self.runtime.info()
     }
 
     pub fn reset(&mut self) {
@@ -542,21 +625,29 @@ impl PlasticCmmCell {
         self.sync.reset();
     }
 
-    /// Execute one continuous memory tick.
+    /// Execute one continuous memory tick using reusable zero-allocation scratch buffers.
     pub fn step(&mut self, obs: &[f32]) -> StepOutput {
         let d = self.cfg.dim;
         let m_ltm = self.cfg.m_ltm;
+        let concat_dim = d + self.cfg.input_dim;
         if self.g_buf.len() != d * d {
             self.g_buf.resize(d * d, 0.0);
         }
+        self.scratch
+            .ensure(concat_dim, d, m_ltm, self.cfg.m_stm, self.cfg.sync_pairs);
 
-        let mut concat = Vec::with_capacity(d + self.cfg.input_dim);
-        concat.extend_from_slice(&self.z);
-        concat.extend_from_slice(obs);
+        self.scratch.concat[..d].copy_from_slice(&self.z);
+        self.scratch.concat[d..].copy_from_slice(obs);
 
         // 1. Plastic Synapse Projection: G^t W_down concat(z^t, o^t)
-        let mut proj = vec![0.0f32; d];
-        gemv_bias(&self.w_down, &concat, None, &mut proj, d, concat.len());
+        gemv_bias(
+            &self.w_down,
+            &self.scratch.concat,
+            None,
+            &mut self.scratch.proj,
+            d,
+            concat_dim,
+        );
 
         let p_ratio = self.plastic.effective_weights(
             &self.w_slow,
@@ -564,33 +655,39 @@ impl PlasticCmmCell {
             self.plasticity_enabled,
             &mut self.g_buf,
         );
-        let mut a_t = vec![0.0f32; d];
-        gemv_bias(&self.g_buf, &proj, Some(&self.b_syn), &mut a_t, d, d);
-        layer_norm_simple_inplace(&mut a_t, 1e-5);
+        gemv_bias(
+            &self.g_buf,
+            &self.scratch.proj,
+            Some(&self.b_syn),
+            &mut self.scratch.a_t,
+            d,
+            d,
+        );
+        layer_norm_simple_inplace(&mut self.scratch.a_t, 1e-5);
 
         // 2. Prediction Surprise = ||a^t - a_ema|| / (||a^t|| + eps)
         let mut diff_sq = 0.0f32;
         for i in 0..d {
-            let diff = a_t[i] - self.prev_a_ema[i];
+            let av = self.scratch.a_t[i];
+            let diff = av - self.prev_a_ema[i];
             diff_sq += diff * diff;
-            self.prev_a_ema[i] = 0.85 * self.prev_a_ema[i] + 0.15 * a_t[i];
+            self.prev_a_ema[i] = 0.85 * self.prev_a_ema[i] + 0.15 * av;
         }
-        let surprise = (diff_sq.sqrt() / (l2_norm(&a_t) + 1e-5)).clamp(0.0, 2.0);
+        let surprise = (diff_sq.sqrt() / (l2_norm(&self.scratch.a_t) + 1e-5)).clamp(0.0, 2.0);
 
         // 3. Append a^t to sliding STM A^t
         self.stm.copy_within(d.., 0);
-        self.stm[(self.cfg.m_stm - 1) * d..].copy_from_slice(&a_t);
+        self.stm[(self.cfg.m_stm - 1) * d..].copy_from_slice(&self.scratch.a_t);
 
         // 4. Shared Memory Transformer over [s, B^{t-1}, A^t]
-        let mut ltm_tilde = vec![0.0f32; m_ltm * d];
-        let mut stm_tilde = vec![0.0f32; self.cfg.m_stm * d];
         let attn_tel = self.transformer.forward(
             &self.ltm,
             m_ltm,
             &self.stm,
             self.cfg.m_stm,
-            &mut ltm_tilde,
-            &mut stm_tilde,
+            &mut self.scratch.ltm_tilde,
+            &mut self.scratch.stm_tilde,
+            &self.runtime,
             &mut self.ws,
         );
 
@@ -605,20 +702,19 @@ impl PlasticCmmCell {
         for slot in 0..m_ltm {
             let read_mass = attn_tel.ltm_slot_read_mass.get(slot).copied().unwrap_or(0.0);
             self.ltm_salience[slot] = 0.90 * self.ltm_salience[slot] + 0.10 * read_mass;
-            // High-salience slots resist overwriting to prevent catastrophic forgetting
             let protection = (self.ltm_salience[slot] * 2.5).clamp(0.0, 0.70);
             let slot_write = (base_write_gate * (1.0 - protection)).clamp(0.10, 1.0);
             let keep = 1.0 - slot_write;
             let off = slot * d;
             for k in 0..d {
-                self.ltm[off + k] = keep * self.ltm[off + k] + slot_write * ltm_tilde[off + k];
+                self.ltm[off + k] =
+                    keep * self.ltm[off + k] + slot_write * self.scratch.ltm_tilde[off + k];
             }
         }
 
         // 6. Neuron-Level Models over transformed STM
-        let mut z_next = vec![0.0f32; d];
-        self.nlms.forward(&stm_tilde, &mut z_next);
-        self.z.copy_from_slice(&z_next);
+        self.nlms.forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
+        self.z.copy_from_slice(&self.scratch.z_next);
 
         // 7. Surprise-Modulated Synchronization Fast-Weight Update
         if self.plasticity_enabled {
@@ -627,13 +723,12 @@ impl PlasticCmmCell {
         }
 
         // 8. Synchronization readout
-        let mut sync_out = vec![0.0f32; self.cfg.sync_pairs];
-        self.sync.update(&self.z, &mut sync_out);
+        self.sync.update(&self.z, &mut self.scratch.sync_out);
 
         let ltm_util = compute_ltm_utilization(&self.ltm, m_ltm, d);
         StepOutput {
-            state: z_next,
-            sync: sync_out,
+            state: self.scratch.z_next.clone(),
+            sync: self.scratch.sync_out.clone(),
             telemetry: StepTelemetry {
                 attention: attn_tel,
                 plasticity_ratio: p_ratio,
@@ -649,8 +744,13 @@ impl PlasticCmmCell {
     pub fn consolidate_ltm(&mut self, ticks: usize) -> AttentionTelemetry {
         let d = self.cfg.dim;
         let m_ltm = self.cfg.m_ltm;
-        let mut ltm_tilde = vec![0.0f32; m_ltm * d];
-        let mut stm_tilde = vec![0.0f32; self.cfg.m_stm * d];
+        self.scratch.ensure(
+            d + self.cfg.input_dim,
+            d,
+            m_ltm,
+            self.cfg.m_stm,
+            self.cfg.sync_pairs,
+        );
         let mut tel = AttentionTelemetry::default();
         for _ in 0..ticks {
             tel = self.transformer.forward(
@@ -658,13 +758,13 @@ impl PlasticCmmCell {
                 m_ltm,
                 &self.stm,
                 self.cfg.m_stm,
-                &mut ltm_tilde,
-                &mut stm_tilde,
+                &mut self.scratch.ltm_tilde,
+                &mut self.scratch.stm_tilde,
+                &self.runtime,
                 &mut self.ws,
             );
-            // Gentle self-organization blend
             for i in 0..self.ltm.len() {
-                self.ltm[i] = 0.7 * self.ltm[i] + 0.3 * ltm_tilde[i];
+                self.ltm[i] = 0.7 * self.ltm[i] + 0.3 * self.scratch.ltm_tilde[i];
             }
         }
         tel
@@ -694,7 +794,7 @@ impl PlasticCmmCell {
         gemv_bias(&g_tmp, &proj, Some(&self.b_syn), &mut z_probe, d, d);
         layer_norm_simple_inplace(&mut z_probe, 1e-5);
         for x in z_probe.iter_mut() {
-            *x = x.tanh();
+            *x = fast_tanh(*x);
         }
 
         // Instantaneous synchronization signature for query
