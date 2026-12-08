@@ -131,12 +131,17 @@ impl McpServer {
         })
     }
 
-    fn persist<T>(
-        &mut self,
-        mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> T,
-    ) -> Result<T, (i32, String)> {
-        crate::mutate_and_save(&mut self.engine, &self.store_path, mutate)
-            .map_err(|err| (-32603, format!("Failed to save memory store: {err}")))
+    fn persist<T>(&mut self, mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> T) -> Value
+    where
+        T: serde::Serialize,
+    {
+        match crate::mutate_and_save(&mut self.engine, &self.store_path, mutate) {
+            Ok(result) => tool_json_result(&result),
+            Err(err) => json!({
+                "isError": true,
+                "content": [{"type": "text", "text": format!("Failed to save memory store: {err}")}]
+            }),
+        }
     }
 
     fn call_tool(&mut self, name: &str, args: &Value) -> Result<Value, (i32, String)> {
@@ -184,8 +189,7 @@ impl McpServer {
                     tags,
                     importance,
                 };
-                let outcome = self.persist(|engine| engine.remember(request))?;
-                Ok(tool_json_result(&outcome))
+                Ok(self.persist(|engine| engine.remember(request)))
             }
             "memory_recall" => {
                 let query = args
@@ -199,17 +203,18 @@ impl McpServer {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
 
-                let matches = self
-                    .persist(|engine| engine.recall(query, namespace, top_k, include_superseded))?;
-                Ok(tool_json_result(&matches))
+                Ok(self
+                    .persist(|engine| engine.recall(query, namespace, top_k, include_superseded)))
             }
             "memory_consolidate" => {
                 let ticks = args.get("ticks").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
-                let promoted = self.persist(|engine| engine.consolidate(ticks))?;
-                Ok(tool_json_result(&json!({
-                    "promoted_to_ltm": promoted,
-                    "telemetry": self.engine.last_telemetry
-                })))
+                Ok(self.persist(|engine| {
+                    let promoted = engine.consolidate(ticks);
+                    json!({
+                        "promoted_to_ltm": promoted,
+                        "telemetry": engine.last_telemetry
+                    })
+                }))
             }
             "memory_telemetry" => {
                 let stats = self.engine.stats();
@@ -246,18 +251,17 @@ impl McpServer {
                     .get("id")
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: id".to_string()))?;
-                let removed = self.persist(|engine| engine.forget(id))?;
-                Ok(tool_json_result(&json!({ "id": id, "removed": removed })))
+                Ok(self.persist(|engine| json!({ "id": id, "removed": engine.forget(id) })))
             }
             "memory_reset" => {
                 let clear_records = args
                     .get("clear_records")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                self.persist(|engine| engine.reset(clear_records))?;
-                Ok(tool_json_result(
-                    &json!({ "reset": true, "clear_records": clear_records }),
-                ))
+                Ok(self.persist(|engine| {
+                    engine.reset(clear_records);
+                    json!({ "reset": true, "clear_records": clear_records })
+                }))
             }
             _ => Err((-32601, format!("Unknown tool: {name}"))),
         }
@@ -408,8 +412,12 @@ mod tests {
             }))
             .unwrap();
         std::fs::remove_file(path).unwrap();
-        assert_eq!(response["error"]["code"], -32603);
-        assert!(response.get("result").is_none());
+        assert!(response.get("error").is_none());
+        assert_eq!(response["result"]["isError"], true);
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Failed to save memory store"));
     }
 
     #[test]
@@ -429,7 +437,7 @@ mod tests {
             }))
             .unwrap();
         std::fs::remove_file(path).unwrap();
-        assert!(reply.get("error").is_some());
+        assert_eq!(reply["result"]["isError"], true);
         assert_eq!(serde_json::to_value(&srv.engine).unwrap(), before);
     }
 
