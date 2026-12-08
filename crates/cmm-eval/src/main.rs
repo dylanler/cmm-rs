@@ -1374,7 +1374,11 @@ fn eval_gpu_compute_bench() -> Vec<GpuBenchRow> {
     }
 
     // 2. Large Transformer linear_seq workloads
-    for &(seq, in_d, out_d, iters) in &[(256usize, 512usize, 512usize, 5usize), (512, 512, 1024, 3)] {
+    for &(seq, in_d, out_d, iters) in &[
+        (256usize, 512usize, 512usize, 5usize),
+        (512, 512, 1024, 3),
+        (1024, 512, 1024, 3),
+    ] {
         let x = rng.normal_vec(seq * in_d, 0.1);
         let w = rng.normal_vec(out_d * in_d, 0.05);
         let b = rng.normal_vec(out_d, 0.01);

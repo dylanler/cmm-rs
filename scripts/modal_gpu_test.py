@@ -8,19 +8,28 @@ app = modal.App("cmm-rs-gpu-eval")
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 image = (
-    modal.Image.from_registry("nvidia/vulkan:1.3-470", add_python="3.11")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install(
         "curl",
         "build-essential",
         "pkg-config",
         "libvulkan1",
         "vulkan-tools",
+        "libx11-6",
+        "libxext6",
+        "libegl1",
+        "libgl1",
+        "libgles2",
         "ca-certificates",
     )
     .run_commands(
         "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable",
     )
-    .env({"PATH": "/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"})
+    .env({
+        "PATH": "/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "NVIDIA_DRIVER_CAPABILITIES": "all",
+        "VK_ICD_FILENAMES": "/etc/vulkan/icd.d/nvidia_icd.json",
+    })
     .add_local_dir(
         str(REPO_ROOT),
         remote_path="/workspace/cmm-rs",

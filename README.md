@@ -192,13 +192,40 @@ Evaluates needle-in-a-haystack recall, preference retention, contradiction super
 | Flat Lexical Store | 70.0 | 100.0 | 0.850 | 33.3 | 112.2 |
 | **Plastic-CMM (`cmm-rs`)** | **90.0** | **100.0** | **0.950** | **100.0** | **30.6** |
 
-### 4. Interpretable Attention & Surprise Telemetry
+### 4. 500-Turn Adversarial Stress Test & Live NVIDIA L4 GPU Benchmark
+
+Tests long-horizon coding-agent memory under **3-hop chained migrations (`v1 → v2 → v3`)**, **180+ keyword-poisoned distractors**, and **4-namespace isolation** (`backend`, `frontend`, `infra`, `global`) where naive vector/lexical/hybrid stores retrieve stale `v1`/`v2` facts or leak across namespaces. Also benchmarks the optional `wgpu` WGSL GPU shaders live on an **NVIDIA L4 (Vulkan 1.4)** via Modal (`scripts/modal_gpu_test.py`).
+
+![Adversarial 500-Turn Stress Test and NVIDIA L4 GPU Benchmark](docs/charts/06_adversarial_stress_and_gpu.png)
+
+**500-Turn Adversarial Stress Test**
+
+| Memory System | Overall R@1 (%) | Overall R@3 (%) | MRR | Chained v1→v2→v3 (%) | Adversarial Noise (%) | 4-NS Isolation (%) | Avg Recall (µs) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sliding Window (Last 32) | 8.3 | 8.3 | 0.083 | 0.0 | 0.0 | 25.0 | 116.5 |
+| Flat Vector Store | 33.3 | 41.7 | 0.375 | 0.0 | 100.0 | 25.0 | 79.6 |
+| Flat Lexical Store | 50.0 | 91.7 | 0.667 | 0.0 | 100.0 | 75.0 | 1,584.8 |
+| Flat Hybrid (No CLS/Supersede) | 41.7 | 83.3 | 0.597 | 0.0 | 100.0 | 50.0 | 1,618.7 |
+| **Plastic-CMM (`cmm-rs`)** | **100.0** | **100.0** | **1.000** | **100.0** | **100.0** | **100.0** | **175.2** |
+
+**Live NVIDIA L4 (Vulkan) vs. CPU (AVX2+FMA) Compute Benchmark (end-to-end incl. PCIe transfer)**
+
+| Workload | CPU (AVX2+FMA) | GPU (NVIDIA L4 Vulkan) | Speedup | Max Abs Diff vs CPU |
+|---|---:|---:|---:|---:|
+| `linear_seq (256×512→512)` | 3.71 ms | 6.08 ms | 0.61× *(CPU faster)* | `5.07e-7` |
+| `linear_seq (512×512→1024)` | 15.16 ms | **10.93 ms** | **1.39×** | `6.26e-7` |
+| `linear_seq (1024×512→1024)` | 29.12 ms | **18.74 ms** | **1.55×** | `5.36e-7` |
+| `batch_dot (50k×256)` *(PCIe-bound)* | **4.20 ms** | 48.78 ms | 0.09× *(Auto keeps on CPU)* | `1.19e-6` |
+
+> **Hardware-calibrated `Auto` dispatch**: Because host-uploaded `batch_dot` is O(N) FLOPs / O(N) bytes (PCIe-bound), `ComputeDevice::Auto` automatically keeps `batch_dot` and small Transformer projections on register-blocked AVX2+FMA/NEON CPU, and offloads large `linear_seq` GEMMs (≥64M FLOPs) to the shared process-wide `wgpu` GPU context.
+
+### 5. Interpretable Attention & Surprise Telemetry
 
 Mirrors Figure 12 of the CMM paper: `Plastic-CMM` exposes live attention routing (`STM -> LTM`, `LTM -> STM`, `LTM -> LTM`, `STM -> Sink`) alongside online prediction surprise and fast-weight plasticity norm.
 
 ![Interpretable Attention Telemetry](docs/charts/04_attention_telemetry.png)
 
-### 5. Rust AVX2+FMA SIMD Optimization & Latency Scaling
+### 6. Rust AVX2+FMA SIMD Optimization & Latency Scaling
 
 Measured on a single x86_64 AVX2+FMA core (`--release`, LTO fat, `target-cpu=native`), using 4-row register-blocked AVX2+FMA GEMM/GEMV, zero-allocation recurrent cell scratch buffers, fast Padé `tanh`/`GELU`, incremental Frobenius plasticity tracking, and contiguous pre-tokenized recall indexing.
 

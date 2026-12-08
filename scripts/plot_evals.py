@@ -212,7 +212,7 @@ if adv:
         ax1.text(idx - w, r1[idx] + 2, f"{r1[idx]:.0f}", ha="center", fontsize=8, fontweight="bold")
         ax1.text(idx, ch[idx] + 2, f"{ch[idx]:.0f}", ha="center", fontsize=8)
         ax1.text(idx + w, iso[idx] + 2, f"{iso[idx]:.0f}", ha="center", fontsize=8)
-    ax1.set_title("500-Turn Adversarial Stress Test (Chained Updates + Poisoned Noise)")
+    ax1.set_title("500-Turn Adversarial Stress Test", fontsize=11.5)
     ax1.set_ylabel("Accuracy (%)")
     ax1.set_xticks(x)
     ax1.set_xticklabels(names, fontsize=8)
@@ -221,13 +221,18 @@ if adv:
     ax1.legend(loc="upper left", fontsize=8.5, frameon=True)
 
     if gpub:
-        wlabels = [r["workload"].replace(" ", "\n") for r in gpub]
+        wlabels = [
+            r["workload"]
+            .replace(" (", "\n(")
+            .replace("->", "→")
+            for r in gpub
+        ]
         xg = np.arange(len(gpub))
         wg = 0.34
         cpu_ms = [r["cpu_ms"] for r in gpub]
         gpu_ms = [r["gpu_ms"] for r in gpub]
         gpu_active = any(r["gpu_active"] for r in gpub)
-        gpu_lbl = "wgpu GPU" if gpu_active else "CPU Fallback (No GPU)"
+        gpu_lbl = "wgpu GPU (w/ PCIe)" if gpu_active else "CPU Fallback (No GPU)"
         ax2.bar(xg - wg / 2, cpu_ms, wg, label="CPU (AVX2+FMA)", color="#60a5fa")
         ax2.bar(xg + wg / 2, gpu_ms, wg, label=gpu_lbl, color="#f472b6" if gpu_active else "#94a3b8")
         for idx, r in enumerate(gpub):
@@ -242,15 +247,15 @@ if adv:
                 color="#34d399" if r["speedup"] > 1.05 else "#e2e8f0",
             )
         title_suffix = gpub[0]["gpu_backend"].split("+")[0].strip() if gpu_active else "CPU Fallback"
-        ax2.set_title(f"Large-Scale Compute: CPU vs {title_suffix}")
+        ax2.set_title(f"CPU vs {title_suffix}", fontsize=11.5)
         ax2.set_ylabel("Latency (ms, lower is better)")
         ax2.set_xticks(xg)
-        ax2.set_xticklabels(wlabels, fontsize=8.5)
+        ax2.set_xticklabels(wlabels, fontsize=7.5)
         ax2.set_ylim(0, max(max(cpu_ms), max(gpu_ms)) * 1.24)
         ax2.grid(True, axis="y")
         ax2.legend(loc="upper left", fontsize=8.5, frameon=True)
 
-    fig.tight_layout()
+    fig.tight_layout(w_pad=2.5)
     fig.savefig(OUT / "06_adversarial_stress_and_gpu.png", dpi=180, bbox_inches="tight")
     plt.close(fig)
 

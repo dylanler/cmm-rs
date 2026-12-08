@@ -90,7 +90,7 @@ impl ComputeRuntime {
         {
             if matches!(requested, ComputeDevice::Gpu | ComputeDevice::Auto) {
                 let allow_software = requested == ComputeDevice::Gpu;
-                if let Some(ctx) = wgpu_backend::WgpuContext::try_init(allow_software) {
+                if let Some(ctx) = wgpu_backend::shared_context(allow_software) {
                     let adapter_desc = ctx.adapter_label.clone();
                     let info = DeviceInfo {
                         requested,
@@ -101,7 +101,7 @@ impl ComputeRuntime {
                     };
                     return Self {
                         requested,
-                        gpu: Some(Arc::new(ctx)),
+                        gpu: Some(ctx),
                         info,
                     };
                 }
@@ -156,11 +156,13 @@ impl ComputeRuntime {
     ) {
         #[cfg(feature = "gpu")]
         if let Some(ref gpu) = self.gpu {
-            let flops = seq_len * in_dim * out_dim;
-            let threshold = if self.requested == ComputeDevice::Gpu {
+            let flops = (seq_len as u64) * (in_dim as u64) * (out_dim as u64);
+            // Only offload to GPU in `Auto` mode when compute outweighs PCIe upload/readback
+            // (calibrated on NVIDIA L4 vs AVX2+FMA CPU).
+            let threshold: u64 = if self.requested == ComputeDevice::Gpu {
                 16_384
             } else {
-                131_072
+                64_000_000
             };
             if flops >= threshold {
                 if gpu.linear_seq(x, w, bias, out, seq_len, in_dim, out_dim) {
@@ -178,13 +180,9 @@ impl ComputeRuntime {
     pub fn batch_dot(&self, matrix: &[f32], query: &[f32], out: &mut [f32], rows: usize, cols: usize) {
         #[cfg(feature = "gpu")]
         if let Some(ref gpu) = self.gpu {
-            let elems = rows * cols;
-            let threshold = if self.requested == ComputeDevice::Gpu {
-                16_384
-            } else {
-                65_536
-            };
-            if elems >= threshold {
+            // Host-uploaded `batch_dot` is O(N) FLOPs / O(N) bytes (PCIe-bound), so `Auto` keeps
+            // it on AVX2+FMA/NEON CPU; explicit `ComputeDevice::Gpu` dispatches to GPU.
+            if self.requested == ComputeDevice::Gpu && rows * cols >= 16_384 {
                 if gpu.batch_dot(matrix, query, out, rows, cols) {
                     return;
                 }
@@ -218,8 +216,30 @@ pub fn detected_simd_label() -> &'static str {
 
 #[cfg(feature = "gpu")]
 mod wgpu_backend {
+    use std::sync::{Arc, OnceLock};
+
     use bytemuck::{Pod, Zeroable};
     use wgpu::util::DeviceExt;
+
+    static HW_CONTEXT: OnceLock<Option<Arc<WgpuContext>>> = OnceLock::new();
+    static ANY_CONTEXT: OnceLock<Option<Arc<WgpuContext>>> = OnceLock::new();
+
+    /// Process-wide shared `wgpu` context so creating many `CmmCell` / `PlasticCmmCell`
+    /// instances reuses the compiled Vulkan/Metal/DX12 device & compute pipelines.
+    pub fn shared_context(allow_software: bool) -> Option<Arc<WgpuContext>> {
+        if !allow_software {
+            HW_CONTEXT
+                .get_or_init(|| WgpuContext::try_init(false).map(Arc::new))
+                .clone()
+        } else {
+            if let Some(Some(hw)) = HW_CONTEXT.get() {
+                return Some(hw.clone());
+            }
+            ANY_CONTEXT
+                .get_or_init(|| WgpuContext::try_init(true).map(Arc::new))
+                .clone()
+        }
+    }
 
     #[repr(C)]
     #[derive(Clone, Copy, Pod, Zeroable)]
@@ -253,23 +273,60 @@ struct Params {
 @group(0) @binding(3) var<storage, read> b_buf: array<f32>;
 @group(0) @binding(4) var<storage, read_write> out_buf: array<f32>;
 
+var<workgroup> tile_x: array<f32, 256>;
+var<workgroup> tile_w: array<f32, 256>;
+
 @compute @workgroup_size(16, 16, 1)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn main(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
     let o = gid.x;
     let t = gid.y;
-    if (o >= params.out_dim || t >= params.seq_len) {
-        return;
-    }
+    let lx = lid.x;
+    let ly = lid.y;
+    let valid_o = o < params.out_dim;
+    let valid_t = t < params.seq_len;
+
     var acc: f32 = 0.0;
-    if (params.has_bias != 0u) {
+    if (valid_o && valid_t && params.has_bias != 0u) {
         acc = b_buf[o];
     }
-    let x_off = t * params.in_dim;
-    let w_off = o * params.in_dim;
-    for (var k: u32 = 0u; k < params.in_dim; k = k + 1u) {
-        acc = fma(x_buf[x_off + k], w_buf[w_off + k], acc);
+
+    let num_tiles = (params.in_dim + 15u) / 16u;
+    let w_row = wid.x * 16u + ly;
+    let valid_w_row = w_row < params.out_dim;
+
+    for (var tile: u32 = 0u; tile < num_tiles; tile = tile + 1u) {
+        let k_x = tile * 16u + lx;
+        if (valid_t && k_x < params.in_dim) {
+            tile_x[ly * 16u + lx] = x_buf[t * params.in_dim + k_x];
+        } else {
+            tile_x[ly * 16u + lx] = 0.0;
+        }
+
+        let k_w = tile * 16u + lx;
+        if (valid_w_row && k_w < params.in_dim) {
+            tile_w[ly * 16u + lx] = w_buf[w_row * params.in_dim + k_w];
+        } else {
+            tile_w[ly * 16u + lx] = 0.0;
+        }
+
+        workgroupBarrier();
+
+        let x_base = ly * 16u;
+        let w_base = lx * 16u;
+        for (var k: u32 = 0u; k < 16u; k = k + 1u) {
+            acc = fma(tile_x[x_base + k], tile_w[w_base + k], acc);
+        }
+
+        workgroupBarrier();
     }
-    out_buf[t * params.out_dim + o] = acc;
+
+    if (valid_o && valid_t) {
+        out_buf[t * params.out_dim + o] = acc;
+    }
 }
 "#;
 
@@ -598,5 +655,51 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             staging.unmap();
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_runtime_linear_and_batch_dot_match_cpu() {
+        let cpu = ComputeRuntime::new(ComputeDevice::Cpu);
+        let auto = ComputeRuntime::new(ComputeDevice::Gpu);
+
+        let (seq_len, in_dim, out_dim) = (64usize, 128usize, 64usize);
+        let x: Vec<f32> = (0..seq_len * in_dim)
+            .map(|i| ((i % 29) as f32 - 14.0) * 0.05)
+            .collect();
+        let w: Vec<f32> = (0..out_dim * in_dim)
+            .map(|i| ((i % 31) as f32 - 15.0) * 0.03)
+            .collect();
+        let b: Vec<f32> = (0..out_dim).map(|i| (i as f32) * 0.01).collect();
+        let mut out_cpu = vec![0.0f32; seq_len * out_dim];
+        let mut out_auto = vec![0.0f32; seq_len * out_dim];
+        cpu.linear_seq(&x, &w, Some(&b), &mut out_cpu, seq_len, in_dim, out_dim);
+        auto.linear_seq(&x, &w, Some(&b), &mut out_auto, seq_len, in_dim, out_dim);
+        let max_diff = out_cpu
+            .iter()
+            .zip(out_auto.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_diff < 1e-3, "linear_seq max_diff={max_diff}");
+
+        let (rows, cols) = (2048usize, 128usize);
+        let mat: Vec<f32> = (0..rows * cols)
+            .map(|i| ((i % 23) as f32 - 11.0) * 0.04)
+            .collect();
+        let q: Vec<f32> = (0..cols).map(|i| ((i % 17) as f32 - 8.0) * 0.05).collect();
+        let mut dot_cpu = vec![0.0f32; rows];
+        let mut dot_auto = vec![0.0f32; rows];
+        cpu.batch_dot(&mat, &q, &mut dot_cpu, rows, cols);
+        auto.batch_dot(&mat, &q, &mut dot_auto, rows, cols);
+        let dot_diff = dot_cpu
+            .iter()
+            .zip(dot_auto.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(dot_diff < 1e-3, "batch_dot max_diff={dot_diff}");
     }
 }
