@@ -1205,20 +1205,80 @@ fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
 
     // Wave 2 (v2): Intermediate migrations
     let wave2 = vec![
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("auth_token"), text: "Migrated backend authentication from session cookies to HS256 JWT bearer tokens", imp: 0.92 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("msg_broker"), text: "Replaced RabbitMQ async job queue with Apache Kafka KRaft cluster", imp: 0.92 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("cache_store"), text: "Switched hot object cache from Memcached to Redis 6 standalone", imp: 0.92 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("orm_layer"), text: "Migrated database ORM layer from TypeORM to Prisma client", imp: 0.92 },
-        Fact { ns: "infra", kind: MemoryKind::Decision, key: Some("ci_runner"), text: "Moved CI pipelines from Jenkins to CircleCI Docker executors", imp: 0.92 },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("auth_token"),
+            text: "Migrated backend authentication from session cookies to HS256 JWT bearer tokens",
+            imp: 0.92,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("msg_broker"),
+            text: "Replaced RabbitMQ async job queue with Apache Kafka KRaft cluster",
+            imp: 0.92,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("cache_store"),
+            text: "Switched hot object cache from Memcached to Redis 6 standalone",
+            imp: 0.92,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("orm_layer"),
+            text: "Migrated database ORM layer from TypeORM to Prisma client",
+            imp: 0.92,
+        },
+        Fact {
+            ns: "infra",
+            kind: MemoryKind::Decision,
+            key: Some("ci_runner"),
+            text: "Moved CI pipelines from Jenkins to CircleCI Docker executors",
+            imp: 0.92,
+        },
     ];
 
     // Wave 3 (v3): Final canonical state (supersedes v1 & v2!)
     let wave3 = vec![
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("auth_token"), text: "Finalized backend authentication on Ed25519 PASETO v4 local tokens with 15m TTL", imp: 0.98 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("msg_broker"), text: "Consolidated async job queue onto NATS JetStream with workqueue retention", imp: 0.98 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("cache_store"), text: "Upgraded hot object cache to Valkey 8 Cluster with TLS on port 6380", imp: 0.98 },
-        Fact { ns: "backend", kind: MemoryKind::Decision, key: Some("orm_layer"), text: "Adopted Drizzle ORM with sqlx prepared query verification for zero-overhead SQL", imp: 0.98 },
-        Fact { ns: "infra", kind: MemoryKind::Decision, key: Some("ci_runner"), text: "Standardized CI pipelines on GitHub Actions with Depot remote BuildKit builders", imp: 0.98 },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("auth_token"),
+            text: "Finalized backend authentication on Ed25519 PASETO v4 local tokens with 15m TTL",
+            imp: 0.98,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("msg_broker"),
+            text: "Consolidated async job queue onto NATS JetStream with workqueue retention",
+            imp: 0.98,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("cache_store"),
+            text: "Upgraded hot object cache to Valkey 8 Cluster with TLS on port 6380",
+            imp: 0.98,
+        },
+        Fact {
+            ns: "backend",
+            kind: MemoryKind::Decision,
+            key: Some("orm_layer"),
+            text: "Adopted Drizzle ORM with sqlx prepared query verification for zero-overhead SQL",
+            imp: 0.98,
+        },
+        Fact {
+            ns: "infra",
+            kind: MemoryKind::Decision,
+            key: Some("ci_runner"),
+            text: "Standardized CI pipelines on GitHub Actions with Depot remote BuildKit builders",
+            imp: 0.98,
+        },
     ];
 
     // Keyword-poisoned adversarial distractors (share high-value terms with queries, but are NOT answers!)
@@ -1246,18 +1306,90 @@ fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
     }
 
     let queries = vec![
-        StressQuery { query: "what authentication token scheme does backend currently use?", ns: "backend", must_contain: "PASETO v4", must_not_contain: Some("HS256"), category: "chained" },
-        StressQuery { query: "which message broker runs our async job queue right now?", ns: "backend", must_contain: "NATS JetStream", must_not_contain: Some("Kafka"), category: "chained" },
-        StressQuery { query: "what cache store and port does our hot object cache use?", ns: "backend", must_contain: "Valkey 8", must_not_contain: Some("Memcached"), category: "chained" },
-        StressQuery { query: "which database ORM layer is currently adopted in backend?", ns: "backend", must_contain: "Drizzle ORM", must_not_contain: Some("Prisma"), category: "chained" },
-        StressQuery { query: "what CI runner platform executes our pipelines?", ns: "infra", must_contain: "GitHub Actions", must_not_contain: Some("CircleCI"), category: "chained" },
-        StressQuery { query: "how did we resolve the tokio deadlock in grpc_stream_mux?", ns: "backend", must_contain: "RwLockWriteGuard", must_not_contain: None, category: "adversarial" },
-        StressQuery { query: "how did we fix the Envoy 503 upstream reset error?", ns: "infra", must_contain: "idle_timeout", must_not_contain: None, category: "adversarial" },
-        StressQuery { query: "where is the WebGL shader hot-reload hook implemented?", ns: "frontend", must_contain: "useShaderPipeline.ts", must_not_contain: None, category: "adversarial" },
-        StressQuery { query: "what command runs the backend test runner?", ns: "backend", must_contain: "cargo nextest", must_not_contain: Some("vitest"), category: "isolation" },
-        StressQuery { query: "what command runs the frontend test runner?", ns: "frontend", must_contain: "vitest", must_not_contain: Some("cargo nextest"), category: "isolation" },
-        StressQuery { query: "what command runs the infra test runner?", ns: "infra", must_contain: "conftest", must_not_contain: Some("vitest"), category: "isolation" },
-        StressQuery { query: "what are the global production release gate requirements?", ns: "frontend", must_contain: "signed git tags", must_not_contain: None, category: "isolation" },
+        StressQuery {
+            query: "what authentication token scheme does backend currently use?",
+            ns: "backend",
+            must_contain: "PASETO v4",
+            must_not_contain: Some("HS256"),
+            category: "chained",
+        },
+        StressQuery {
+            query: "which message broker runs our async job queue right now?",
+            ns: "backend",
+            must_contain: "NATS JetStream",
+            must_not_contain: Some("Kafka"),
+            category: "chained",
+        },
+        StressQuery {
+            query: "what cache store and port does our hot object cache use?",
+            ns: "backend",
+            must_contain: "Valkey 8",
+            must_not_contain: Some("Memcached"),
+            category: "chained",
+        },
+        StressQuery {
+            query: "which database ORM layer is currently adopted in backend?",
+            ns: "backend",
+            must_contain: "Drizzle ORM",
+            must_not_contain: Some("Prisma"),
+            category: "chained",
+        },
+        StressQuery {
+            query: "what CI runner platform executes our pipelines?",
+            ns: "infra",
+            must_contain: "GitHub Actions",
+            must_not_contain: Some("CircleCI"),
+            category: "chained",
+        },
+        StressQuery {
+            query: "how did we resolve the tokio deadlock in grpc_stream_mux?",
+            ns: "backend",
+            must_contain: "RwLockWriteGuard",
+            must_not_contain: None,
+            category: "adversarial",
+        },
+        StressQuery {
+            query: "how did we fix the Envoy 503 upstream reset error?",
+            ns: "infra",
+            must_contain: "idle_timeout",
+            must_not_contain: None,
+            category: "adversarial",
+        },
+        StressQuery {
+            query: "where is the WebGL shader hot-reload hook implemented?",
+            ns: "frontend",
+            must_contain: "useShaderPipeline.ts",
+            must_not_contain: None,
+            category: "adversarial",
+        },
+        StressQuery {
+            query: "what command runs the backend test runner?",
+            ns: "backend",
+            must_contain: "cargo nextest",
+            must_not_contain: Some("vitest"),
+            category: "isolation",
+        },
+        StressQuery {
+            query: "what command runs the frontend test runner?",
+            ns: "frontend",
+            must_contain: "vitest",
+            must_not_contain: Some("cargo nextest"),
+            category: "isolation",
+        },
+        StressQuery {
+            query: "what command runs the infra test runner?",
+            ns: "infra",
+            must_contain: "conftest",
+            must_not_contain: Some("vitest"),
+            category: "isolation",
+        },
+        StressQuery {
+            query: "what are the global production release gate requirements?",
+            ns: "frontend",
+            must_contain: "signed git tags",
+            must_not_contain: None,
+            category: "isolation",
+        },
     ];
 
     // Build 500-turn chronological stream:
@@ -1272,7 +1404,11 @@ fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
             ns_cycle[i % 3],
             MemoryKind::Episode,
             None,
-            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            format!(
+                "{} [turn {}]",
+                adversarial_distractors[i % adversarial_distractors.len()],
+                i
+            ),
             0.2,
         ));
     }
@@ -1284,7 +1420,11 @@ fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
             ns_cycle[i % 3],
             MemoryKind::Episode,
             None,
-            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            format!(
+                "{} [turn {}]",
+                adversarial_distractors[i % adversarial_distractors.len()],
+                i
+            ),
             0.2,
         ));
     }
@@ -1296,7 +1436,11 @@ fn eval_adversarial_stress_bench() -> Vec<AdversarialBenchRow> {
             ns_cycle[i % 3],
             MemoryKind::Episode,
             None,
-            format!("{} [turn {}]", adversarial_distractors[i % adversarial_distractors.len()], i),
+            format!(
+                "{} [turn {}]",
+                adversarial_distractors[i % adversarial_distractors.len()],
+                i
+            ),
             0.2,
         ));
     }
