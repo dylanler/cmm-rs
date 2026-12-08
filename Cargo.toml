@@ -11,8 +11,10 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/dylanler/cmm-rs"
+readme = "README.md"
 keywords = ["memory", "cmm", "ctm", "mcp", "ai-agents"]
 categories = ["science", "algorithms", "command-line-utilities"]
 
@@ -24,9 +26,9 @@ thiserror = "2.0"
 wgpu = "24.0"
 pollster = "0.4"
 bytemuck = { version = "1.21", features = ["derive"] }
-cmm-core = { path = "crates/cmm-core" }
-cmm-memory = { path = "crates/cmm-memory" }
-cmm-mcp = { path = "crates/cmm-mcp" }
+cmm-core = { version = "0.1.0", path = "crates/cmm-core" }
+cmm-memory = { version = "0.1.0", path = "crates/cmm-memory" }
+cmm-mcp = { version = "0.1.0", path = "crates/cmm-mcp" }
 
 [profile.release]
 opt-level = 3

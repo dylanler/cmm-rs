@@ -131,8 +131,10 @@ impl McpServer {
         })
     }
 
-    fn persist(&self) {
-        let _ = self.engine.save(&self.store_path);
+    fn persist(&self) -> Result<(), (i32, String)> {
+        self.engine
+            .save(&self.store_path)
+            .map_err(|err| (-32603, format!("Failed to save memory store: {err}")))
     }
 
     fn call_tool(&mut self, name: &str, args: &Value) -> Result<Value, (i32, String)> {
@@ -180,7 +182,7 @@ impl McpServer {
                     tags,
                     importance,
                 });
-                self.persist();
+                self.persist()?;
                 Ok(tool_json_result(&outcome))
             }
             "memory_recall" => {
@@ -189,10 +191,7 @@ impl McpServer {
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: query".to_string()))?;
                 let namespace = args.get("namespace").and_then(|v| v.as_str());
-                let top_k = args
-                    .get("top_k")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(5) as usize;
+                let top_k = args.get("top_k").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
                 let include_superseded = args
                     .get("include_superseded")
                     .and_then(|v| v.as_bool())
@@ -201,16 +200,13 @@ impl McpServer {
                 let matches = self
                     .engine
                     .recall(query, namespace, top_k, include_superseded);
-                self.persist();
+                self.persist()?;
                 Ok(tool_json_result(&matches))
             }
             "memory_consolidate" => {
-                let ticks = args
-                    .get("ticks")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(3) as usize;
+                let ticks = args.get("ticks").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
                 let promoted = self.engine.consolidate(ticks);
-                self.persist();
+                self.persist()?;
                 Ok(tool_json_result(&json!({
                     "promoted_to_ltm": promoted,
                     "telemetry": self.engine.last_telemetry
@@ -222,10 +218,7 @@ impl McpServer {
             }
             "memory_inspect" => {
                 let namespace = args.get("namespace").and_then(|v| v.as_str());
-                let limit = args
-                    .get("limit")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(20) as usize;
+                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
                 let items: Vec<Value> = self
                     .engine
                     .records
@@ -255,7 +248,7 @@ impl McpServer {
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: id".to_string()))?;
                 let removed = self.engine.forget(id);
-                self.persist();
+                self.persist()?;
                 Ok(tool_json_result(&json!({ "id": id, "removed": removed })))
             }
             "memory_reset" => {
@@ -264,8 +257,10 @@ impl McpServer {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
                 self.engine.reset(clear_records);
-                self.persist();
-                Ok(tool_json_result(&json!({ "reset": true, "clear_records": clear_records })))
+                self.persist()?;
+                Ok(tool_json_result(
+                    &json!({ "reset": true, "clear_records": clear_records }),
+                ))
             }
             _ => Err((-32601, format!("Unknown tool: {name}"))),
         }
@@ -401,6 +396,24 @@ pub fn tool_definitions() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_mcp_reports_persistence_errors() {
+        let path = std::env::temp_dir().join(format!("cmm-mcp-file-{}", std::process::id()));
+        std::fs::write(&path, "not a directory").unwrap();
+        let mut srv = McpServer::open(path.join("memory.json")).unwrap();
+        let response = srv
+            .handle_request(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "memory_remember", "arguments": {"content": "test"}}
+            }))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(response["error"]["code"], -32603);
+        assert!(response.get("result").is_none());
+    }
 
     #[test]
     fn test_mcp_roundtrip() {

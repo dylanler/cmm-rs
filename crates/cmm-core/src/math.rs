@@ -7,18 +7,30 @@
 #[inline]
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     debug_assert_eq!(a.len(), b.len());
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    ))]
     {
         // SAFETY: target_feature avx2 + fma verified at compile time; bounds checked via chunks.
         unsafe { dot_avx2_fma(a, b) }
     }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma")))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    )))]
     {
         dot_scalar_unrolled(a, b)
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "avx2",
+    target_feature = "fma"
+))]
 #[inline]
 unsafe fn dot_avx2_fma(a: &[f32], b: &[f32]) -> f32 {
     use std::arch::x86_64::*;
@@ -99,7 +111,14 @@ fn dot_scalar_unrolled(a: &[f32], b: &[f32]) -> f32 {
 /// `w` is row-major with shape `(rows, cols)`.
 /// Uses 4-row register blocking so `x` stays hot in AVX2 registers across 4 rows.
 #[inline]
-pub fn gemv_bias(w: &[f32], x: &[f32], bias: Option<&[f32]>, out: &mut [f32], rows: usize, cols: usize) {
+pub fn gemv_bias(
+    w: &[f32],
+    x: &[f32],
+    bias: Option<&[f32]>,
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
     debug_assert_eq!(w.len(), rows * cols);
     debug_assert_eq!(x.len(), cols);
     debug_assert_eq!(out.len(), rows);
@@ -136,7 +155,11 @@ pub fn gemv_bias(w: &[f32], x: &[f32], bias: Option<&[f32]>, out: &mut [f32], ro
 /// pass over `x`, cutting memory loads of `x` by 4x.
 #[inline]
 fn dot4_same_x(r0: &[f32], r1: &[f32], r2: &[f32], r3: &[f32], x: &[f32]) -> (f32, f32, f32, f32) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    ))]
     {
         unsafe {
             use std::arch::x86_64::*;
@@ -176,13 +199,21 @@ fn dot4_same_x(r0: &[f32], r1: &[f32], r2: &[f32], r3: &[f32], x: &[f32]) -> (f3
             return (s0, s1, s2, s3);
         }
     }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma")))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    )))]
     {
         (dot(r0, x), dot(r1, x), dot(r2, x), dot(r3, x))
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "avx2",
+    target_feature = "fma"
+))]
 #[inline]
 unsafe fn hsum256_ps(acc: std::arch::x86_64::__m256) -> f32 {
     use std::arch::x86_64::*;
@@ -205,7 +236,11 @@ pub fn batch_dot(matrix: &[f32], query: &[f32], out: &mut [f32], rows: usize, co
 #[inline]
 pub fn fma_axpy(out: &mut [f32], v: &[f32], scale: f32) {
     debug_assert_eq!(out.len(), v.len());
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    ))]
     {
         unsafe {
             use std::arch::x86_64::*;
@@ -227,7 +262,11 @@ pub fn fma_axpy(out: &mut [f32], v: &[f32], scale: f32) {
             return;
         }
     }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma")))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    )))]
     {
         for i in 0..out.len() {
             out[i] += scale * v[i];
@@ -237,7 +276,14 @@ pub fn fma_axpy(out: &mut [f32], v: &[f32], scale: f32) {
 
 /// Unoptimized naive GEMV kept strictly for benchmarking speedup vs `gemv_bias`.
 #[inline(never)]
-pub fn naive_gemv_bias(w: &[f32], x: &[f32], bias: Option<&[f32]>, out: &mut [f32], rows: usize, cols: usize) {
+pub fn naive_gemv_bias(
+    w: &[f32],
+    x: &[f32],
+    bias: Option<&[f32]>,
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
     for r in 0..rows {
         let mut acc = bias.map_or(0.0, |bv| bv[r]);
         for c in 0..cols {

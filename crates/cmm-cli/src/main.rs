@@ -2,9 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use cmm_core::{ComputeDevice, ComputeRuntime};
-use cmm_mcp::{
-    apply_config, generate_config, run_http_server_with_device, Harness, McpServer,
-};
+use cmm_mcp::{apply_config, generate_config, run_http_server_with_device, Harness, McpServer};
 use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
 
 #[derive(Parser)]
@@ -15,8 +13,8 @@ use cmm_memory::{ContinuousMemoryEngine, MemoryKind, RememberRequest};
 )]
 struct Cli {
     /// Path to persistent memory store JSON file
-    #[arg(long, global = true, default_value_t = default_store_path())]
-    store: String,
+    #[arg(long, global = true, default_value_os_t = default_store_path())]
+    store: PathBuf,
 
     /// Compute device backend: auto | cpu | gpu (build with `--features gpu` to enable wgpu GPU acceleration)
     #[arg(long, global = true, default_value_t = default_device())]
@@ -30,8 +28,8 @@ struct Cli {
 enum Commands {
     /// Start the MCP server (stdio) or local HTTP JSON bridge
     Serve {
-        /// Run MCP JSON-RPC 2.0 server over stdio (for Claude Code, Codex, T3 Code, Antigravity, Cursor)
-        #[arg(long)]
+        /// Run MCP JSON-RPC 2.0 server over stdio (default)
+        #[arg(long, conflicts_with = "http")]
         stdio: bool,
         /// Run local HTTP JSON server on the given bind address (e.g. 127.0.0.1:7331)
         #[arg(long)]
@@ -96,17 +94,18 @@ fn default_device() -> String {
     std::env::var("CMM_DEVICE").unwrap_or_else(|_| "auto".to_string())
 }
 
-fn default_store_path() -> String {
-    if let Ok(home) = std::env::var("HOME") {
-        format!("{home}/.cmm-rs/memory.json")
-    } else {
-        ".cmm-rs/memory.json".to_string()
-    }
+fn default_store_path() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(".cmm-rs")
+        .join("memory.json")
 }
 
 fn main() {
     let cli = Cli::parse();
-    let store_path = PathBuf::from(&cli.store);
+    let store_path = cli.store;
     let device = ComputeDevice::from_str_lossy(&cli.device);
 
     match cli.command {
@@ -114,13 +113,13 @@ fn main() {
             let rt = ComputeRuntime::new(device);
             println!("{}", serde_json::to_string_pretty(rt.info()).unwrap());
         }
-        Commands::Serve { stdio, http } => {
+        Commands::Serve { http, .. } => {
             if let Some(addr) = http {
                 if let Err(e) = run_http_server_with_device(&addr, store_path, device) {
                     eprintln!("HTTP server error: {e}");
                     std::process::exit(1);
                 }
-            } else if stdio || true {
+            } else {
                 let mut srv = McpServer::open_with_device(store_path, device).unwrap_or_else(|e| {
                     eprintln!("Failed to open memory store: {e}");
                     std::process::exit(1);
@@ -159,19 +158,34 @@ fn main() {
                 std::process::exit(1);
             };
 
+            let store = store_path.to_str().unwrap_or_else(|| {
+                eprintln!("The memory store path cannot be represented in the harness config");
+                std::process::exit(1);
+            });
+            let mut failed = false;
             for h in targets {
-                let gen = generate_config(h, &bin, &cli.store, project);
-                println!("=== {} ({}) ===", h.display_name(), gen.target_path.display());
+                let gen = generate_config(h, &bin, store, project);
+                println!(
+                    "=== {} ({}) ===",
+                    h.display_name(),
+                    gen.target_path.display()
+                );
                 println!("{}", gen.content);
                 println!("Note: {}", gen.notes);
                 if apply {
                     match apply_config(&gen) {
                         Ok(()) => println!("Installed -> {}\n", gen.target_path.display()),
-                        Err(e) => eprintln!("Failed to install: {e}\n"),
+                        Err(e) => {
+                            eprintln!("Failed to install: {e}\n");
+                            failed = true;
+                        }
                     }
                 } else {
                     println!("(Dry run — pass --apply to write automatically)\n");
                 }
+            }
+            if failed {
+                std::process::exit(1);
             }
         }
         Commands::Remember {

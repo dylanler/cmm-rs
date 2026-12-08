@@ -30,7 +30,14 @@ struct CellScratch {
 
 impl CellScratch {
     #[inline]
-    fn ensure(&mut self, concat_dim: usize, dim: usize, m_ltm: usize, m_stm: usize, sync_pairs: usize) {
+    fn ensure(
+        &mut self,
+        concat_dim: usize,
+        dim: usize,
+        m_ltm: usize,
+        m_stm: usize,
+        sync_pairs: usize,
+    ) {
         if self.concat.len() != concat_dim {
             self.concat.resize(concat_dim, 0.0);
         }
@@ -269,7 +276,14 @@ impl CtmCell {
 
         // Eq (1): a^t = f(z^t, o^t)
         let mut a_t = vec![0.0f32; d];
-        gemv_bias(&self.w_syn, &concat, Some(&self.b_syn), &mut a_t, d, concat.len());
+        gemv_bias(
+            &self.w_syn,
+            &concat,
+            Some(&self.b_syn),
+            &mut a_t,
+            d,
+            concat.len(),
+        );
         layer_norm_simple_inplace(&mut a_t, 1e-5);
 
         // Shift sliding STM window left and append a^t
@@ -332,7 +346,13 @@ impl CmmCell {
         Self {
             w_syn: rng.xavier_vec(cfg.dim, concat_dim),
             b_syn: vec![0.0; cfg.dim],
-            transformer: MemoryTransformer::new(cfg.dim, cfg.num_heads, cfg.num_layers, 2, &mut rng),
+            transformer: MemoryTransformer::new(
+                cfg.dim,
+                cfg.num_heads,
+                cfg.num_layers,
+                2,
+                &mut rng,
+            ),
             nlms: NeuronLevelModels::new(cfg.dim, cfg.m_stm, cfg.nlm_hidden, &mut rng),
             sync: PairedSynchronization::new(cfg.dim, cfg.sync_pairs, &mut rng),
             stm: vec![0.0; cfg.m_stm * cfg.dim],
@@ -400,7 +420,8 @@ impl CmmCell {
         }
 
         // NLMs run on transformed STM A_tilde^t
-        self.nlms.forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
+        self.nlms
+            .forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
         self.z.copy_from_slice(&self.scratch.z_next);
 
         self.sync.update(&self.z, &mut self.scratch.sync_out);
@@ -583,7 +604,13 @@ impl PlasticCmmCell {
             w_slow_norm,
             b_syn: vec![0.0; cfg.dim],
             plastic: DensePlasticState::new(cfg.dim, cfg.plasticity_beta, &mut rng),
-            transformer: MemoryTransformer::new(cfg.dim, cfg.num_heads, cfg.num_layers, 2, &mut rng),
+            transformer: MemoryTransformer::new(
+                cfg.dim,
+                cfg.num_heads,
+                cfg.num_layers,
+                2,
+                &mut rng,
+            ),
             nlms: NeuronLevelModels::new(cfg.dim, cfg.m_stm, cfg.nlm_hidden, &mut rng),
             sync: PairedSynchronization::new(cfg.dim, cfg.sync_pairs, &mut rng),
             stm: vec![0.0; cfg.m_stm * cfg.dim],
@@ -700,7 +727,11 @@ impl PlasticCmmCell {
         };
 
         for slot in 0..m_ltm {
-            let read_mass = attn_tel.ltm_slot_read_mass.get(slot).copied().unwrap_or(0.0);
+            let read_mass = attn_tel
+                .ltm_slot_read_mass
+                .get(slot)
+                .copied()
+                .unwrap_or(0.0);
             self.ltm_salience[slot] = 0.90 * self.ltm_salience[slot] + 0.10 * read_mass;
             let protection = (self.ltm_salience[slot] * 2.5).clamp(0.0, 0.70);
             let slot_write = (base_write_gate * (1.0 - protection)).clamp(0.10, 1.0);
@@ -713,7 +744,8 @@ impl PlasticCmmCell {
         }
 
         // 6. Neuron-Level Models over transformed STM
-        self.nlms.forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
+        self.nlms
+            .forward(&self.scratch.stm_tilde, &mut self.scratch.z_next);
         self.z.copy_from_slice(&self.scratch.z_next);
 
         // 7. Surprise-Modulated Synchronization Fast-Weight Update
@@ -886,7 +918,10 @@ mod tests {
             let sum_stm_attn = o2.telemetry.attention.stm_to_sink
                 + o2.telemetry.attention.stm_to_ltm
                 + o2.telemetry.attention.stm_to_stm;
-            assert!((sum_stm_attn - 1.0).abs() < 1e-3, "STM attn mass must sum to 1, got {sum_stm_attn}");
+            assert!(
+                (sum_stm_attn - 1.0).abs() < 1e-3,
+                "STM attn mass must sum to 1, got {sum_stm_attn}"
+            );
 
             let o3 = cmm_stm.step(&obs);
             assert_eq!(o3.telemetry.attention.stm_to_ltm, 0.0);

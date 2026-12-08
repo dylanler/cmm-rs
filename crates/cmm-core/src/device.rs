@@ -175,7 +175,14 @@ impl ComputeRuntime {
     /// Batched dot product `out[r] = dot(matrix[r], query)` across `rows` contiguous vectors of length `cols`.
     /// Dispatches to GPU WGSL shader for large memory stores when GPU is active.
     #[inline]
-    pub fn batch_dot(&self, matrix: &[f32], query: &[f32], out: &mut [f32], rows: usize, cols: usize) {
+    pub fn batch_dot(
+        &self,
+        matrix: &[f32],
+        query: &[f32],
+        out: &mut [f32],
+        rows: usize,
+        cols: usize,
+    ) {
         #[cfg(feature = "gpu")]
         if let Some(ref gpu) = self.gpu {
             let elems = rows * cols;
@@ -195,7 +202,11 @@ impl ComputeRuntime {
 }
 
 pub fn detected_simd_label() -> &'static str {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "fma"
+    ))]
     {
         "x86_64 AVX2+FMA"
     }
@@ -352,14 +363,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 label: Some("cmm_linear_seq"),
                 source: wgpu::ShaderSource::Wgsl(LINEAR_WGSL.into()),
             });
-            let linear_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("cmm_linear_pipeline"),
-                layout: None,
-                module: &linear_shader,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
+            let linear_pipeline =
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("cmm_linear_pipeline"),
+                    layout: None,
+                    module: &linear_shader,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                });
 
             let dot_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("cmm_batch_dot"),

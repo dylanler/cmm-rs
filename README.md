@@ -2,7 +2,7 @@
 
 **Plug-and-play continuous memory for AI coding harnesses (Claude Code, Codex CLI, T3 Code, Google Antigravity, Cursor, Windsurf) and Rust applications — powered by an optimized AVX2+FMA implementation and research extension of Sakana AI's *Continuous Memory Machine (CMM)* & *Plastic CTM*.**
 
-[![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg)](#license)
 [![MCP](https://img.shields.io/badge/MCP-2024--11--05-green.svg)](#plug-and-play-harness-setup)
 
@@ -34,14 +34,15 @@ Based on Sakana AI's *"From Continuous Thought to Continuous Memory"* (2026) —
 
 ## 30-Second Quickstart
 
-### 1. Build Optimized Binary
+### 1. Install the CLI
+
+Download the archive for your platform from [GitHub Releases](https://github.com/dylanler/cmm-rs/releases)
+when available, or install from a checkout with Rust:
 
 ```bash
 git clone https://github.com/dylanler/cmm-rs.git
 cd cmm-rs
-RUSTFLAGS="-C target-cpu=native" cargo build --release --bin cmm
-# Optional: install `cmm` onto your PATH
-RUSTFLAGS="-C target-cpu=native" cargo install --path crates/cmm-cli
+cargo install --locked --path crates/cmm-cli
 ```
 
 ### 2. One-Command Plug-and-Play Harness Setup
@@ -92,6 +93,23 @@ cmm serve --http 127.0.0.1:7331
 
 ## Plug-and-Play Harness Setup
 
+For a client that accepts an `mcpServers` JSON object, this is the minimal
+configuration if `cmm` is on the client's PATH:
+
+```json
+{
+  "mcpServers": {
+    "cmm": { "command": "cmm", "args": ["serve", "--stdio"] }
+  }
+}
+```
+
+Add `"--store", "/absolute/path/to/memory.json"` to the argument list to use an
+explicit store. Otherwise the store is `.cmm-rs/memory.json` under your home
+directory (or relative to the working directory if no home is available).
+
+mcp-name: io.github.dylanler/cmm-rs
+
 ### MCP Tools Exposed (`cmm serve --stdio`)
 
 | MCP Tool | Purpose |
@@ -107,6 +125,9 @@ cmm serve --http 127.0.0.1:7331
 **MCP Resources**: `cmm://memory/summary` (compact LTM context) and `cmm://memory/telemetry` (live JSON diagnostics).
 
 ### Embedding as a Rust Library
+
+Run the [remember and recall example](crates/cmm-memory/examples/remember_and_recall.rs)
+with `cargo run --locked -p cmm-memory --example remember_and_recall`.
 
 ```rust
 use cmm_core::{CmmConfig, PlasticCmmCell};
@@ -275,4 +296,5 @@ cmm-rs/
 
 ## License
 
-Dual-licensed under **MIT** or **Apache-2.0**, at your option.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md) for project development.
