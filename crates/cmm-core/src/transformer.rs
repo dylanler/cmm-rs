@@ -213,7 +213,15 @@ impl TransformerBlock {
         }
 
         // 4. Output projection + residual
-        runtime.linear_seq(&ws.attn_out, &self.wo, None, &mut ws.proj_out, seq_len, d, d);
+        runtime.linear_seq(
+            &ws.attn_out,
+            &self.wo,
+            None,
+            &mut ws.proj_out,
+            seq_len,
+            d,
+            d,
+        );
         for idx in 0..seq_len * d {
             ws.mid[idx] = ws.seq_in[idx] + ws.proj_out[idx];
         }
@@ -262,11 +270,23 @@ impl TransformerBlock {
 
         AttentionTelemetry {
             stm_to_ltm: stm_to_ltm / stm_denom,
-            ltm_to_stm: if m_ltm > 0 { ltm_to_stm / ltm_denom } else { 0.0 },
+            ltm_to_stm: if m_ltm > 0 {
+                ltm_to_stm / ltm_denom
+            } else {
+                0.0
+            },
             stm_to_sink: stm_to_sink / stm_denom,
-            ltm_to_sink: if m_ltm > 0 { ltm_to_sink / ltm_denom } else { 0.0 },
+            ltm_to_sink: if m_ltm > 0 {
+                ltm_to_sink / ltm_denom
+            } else {
+                0.0
+            },
             stm_to_stm: stm_to_stm / stm_denom,
-            ltm_to_ltm: if m_ltm > 0 { ltm_to_ltm / ltm_denom } else { 0.0 },
+            ltm_to_ltm: if m_ltm > 0 {
+                ltm_to_ltm / ltm_denom
+            } else {
+                0.0
+            },
             ltm_slot_read_mass: ws.ltm_slot_read.clone(),
         }
     }

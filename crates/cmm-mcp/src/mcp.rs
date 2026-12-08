@@ -131,8 +131,17 @@ impl McpServer {
         })
     }
 
-    fn persist(&self) {
-        let _ = self.engine.save(&self.store_path);
+    fn persist<T>(&mut self, mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> T) -> Value
+    where
+        T: serde::Serialize,
+    {
+        match crate::mutate_and_save(&mut self.engine, &self.store_path, mutate) {
+            Ok(result) => tool_json_result(&result),
+            Err(err) => json!({
+                "isError": true,
+                "content": [{"type": "text", "text": format!("Failed to save memory store: {err}")}]
+            }),
+        }
     }
 
     fn call_tool(&mut self, name: &str, args: &Value) -> Result<Value, (i32, String)> {
@@ -172,16 +181,15 @@ impl McpServer {
                     .map(|f| f as f32)
                     .unwrap_or(0.65);
 
-                let outcome = self.engine.remember(RememberRequest {
+                let request = RememberRequest {
                     content,
                     namespace,
                     kind,
                     key,
                     tags,
                     importance,
-                });
-                self.persist();
-                Ok(tool_json_result(&outcome))
+                };
+                Ok(self.persist(|engine| engine.remember(request)))
             }
             "memory_recall" => {
                 let query = args
@@ -189,32 +197,24 @@ impl McpServer {
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: query".to_string()))?;
                 let namespace = args.get("namespace").and_then(|v| v.as_str());
-                let top_k = args
-                    .get("top_k")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(5) as usize;
+                let top_k = args.get("top_k").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
                 let include_superseded = args
                     .get("include_superseded")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
 
-                let matches = self
-                    .engine
-                    .recall(query, namespace, top_k, include_superseded);
-                self.persist();
-                Ok(tool_json_result(&matches))
+                Ok(self
+                    .persist(|engine| engine.recall(query, namespace, top_k, include_superseded)))
             }
             "memory_consolidate" => {
-                let ticks = args
-                    .get("ticks")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(3) as usize;
-                let promoted = self.engine.consolidate(ticks);
-                self.persist();
-                Ok(tool_json_result(&json!({
-                    "promoted_to_ltm": promoted,
-                    "telemetry": self.engine.last_telemetry
-                })))
+                let ticks = args.get("ticks").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
+                Ok(self.persist(|engine| {
+                    let promoted = engine.consolidate(ticks);
+                    json!({
+                        "promoted_to_ltm": promoted,
+                        "telemetry": engine.last_telemetry
+                    })
+                }))
             }
             "memory_telemetry" => {
                 let stats = self.engine.stats();
@@ -222,10 +222,7 @@ impl McpServer {
             }
             "memory_inspect" => {
                 let namespace = args.get("namespace").and_then(|v| v.as_str());
-                let limit = args
-                    .get("limit")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(20) as usize;
+                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
                 let items: Vec<Value> = self
                     .engine
                     .records
@@ -254,18 +251,17 @@ impl McpServer {
                     .get("id")
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: id".to_string()))?;
-                let removed = self.engine.forget(id);
-                self.persist();
-                Ok(tool_json_result(&json!({ "id": id, "removed": removed })))
+                Ok(self.persist(|engine| json!({ "id": id, "removed": engine.forget(id) })))
             }
             "memory_reset" => {
                 let clear_records = args
                     .get("clear_records")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                self.engine.reset(clear_records);
-                self.persist();
-                Ok(tool_json_result(&json!({ "reset": true, "clear_records": clear_records })))
+                Ok(self.persist(|engine| {
+                    engine.reset(clear_records);
+                    json!({ "reset": true, "clear_records": clear_records })
+                }))
             }
             _ => Err((-32601, format!("Unknown tool: {name}"))),
         }
@@ -401,6 +397,49 @@ pub fn tool_definitions() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_mcp_reports_persistence_errors() {
+        let path = std::env::temp_dir().join(format!("cmm-mcp-file-{}", std::process::id()));
+        std::fs::write(&path, "not a directory").unwrap();
+        let mut srv = McpServer::open(path.join("memory.json")).unwrap();
+        let response = srv
+            .handle_request(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "memory_remember", "arguments": {"content": "test"}}
+            }))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(response.get("error").is_none());
+        assert_eq!(response["result"]["isError"], true);
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Failed to save memory store"));
+    }
+
+    #[test]
+    fn failed_reset_keeps_live_state() {
+        let path = std::env::temp_dir().join(format!("cmm-mcp-reset-{}", std::process::id()));
+        std::fs::write(&path, "not a directory").unwrap();
+        let mut srv = McpServer::open(path.join("memory.json")).unwrap();
+        srv.engine
+            .remember(serde_json::from_value(json!({"content": "keep me"})).unwrap());
+        let before = serde_json::to_value(&srv.engine).unwrap();
+        let reply = srv
+            .handle_request(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "memory_reset", "arguments": {"clear_records": true}}
+            }))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(reply["result"]["isError"], true);
+        assert_eq!(serde_json::to_value(&srv.engine).unwrap(), before);
+    }
 
     #[test]
     fn test_mcp_roundtrip() {

@@ -145,7 +145,13 @@ impl DensePlasticState {
     /// where `P^t = alpha^t * P_tilde^t` and `alpha^t = beta * ||W||_F / ||P_tilde^t||_F`.
     ///
     /// Returns the plasticity ratio `||P^t||_F / ||W||_F` for telemetry.
-    pub fn effective_weights(&self, w_slow: &[f32], w_norm: f32, enabled: bool, out_g: &mut [f32]) -> f32 {
+    pub fn effective_weights(
+        &self,
+        w_slow: &[f32],
+        w_norm: f32,
+        enabled: bool,
+        out_g: &mut [f32],
+    ) -> f32 {
         debug_assert_eq!(w_slow.len(), self.dim * self.dim);
         debug_assert_eq!(out_g.len(), self.dim * self.dim);
 

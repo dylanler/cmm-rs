@@ -2,7 +2,12 @@
 name = "cmm-eval"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Comprehensive research, agentic memory, and performance evaluation suite for cmm-rs"
 
 [[bin]]

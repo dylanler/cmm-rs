@@ -59,7 +59,9 @@ impl Rng {
     /// Xavier / Glorot uniform initialization for a weight matrix of shape (rows, cols).
     pub fn xavier_vec(&mut self, rows: usize, cols: usize) -> Vec<f32> {
         let scale = (6.0 / (rows + cols) as f32).sqrt();
-        (0..rows * cols).map(|_| self.uniform(-scale, scale)).collect()
+        (0..rows * cols)
+            .map(|_| self.uniform(-scale, scale))
+            .collect()
     }
 
     /// Normal initialization with given std dev.

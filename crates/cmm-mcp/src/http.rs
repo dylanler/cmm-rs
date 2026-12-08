@@ -9,7 +9,7 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cmm_core::ComputeDevice;
 use cmm_memory::{ContinuousMemoryEngine, RememberRequest};
@@ -47,7 +47,7 @@ pub fn run_http_server_with_device(
 fn handle_conn(
     stream: &mut TcpStream,
     engine: &mut ContinuousMemoryEngine,
-    store_path: &PathBuf,
+    store_path: &Path,
 ) -> io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
@@ -85,11 +85,7 @@ fn handle_conn(
         ("GET", "/health") => ("200 OK", json!({ "status": "ok", "engine": "cmm-rs" })),
         ("GET", "/telemetry") => ("200 OK", json!(engine.stats())),
         ("POST", "/remember") => match serde_json::from_slice::<RememberRequest>(&body) {
-            Ok(req) => {
-                let outcome = engine.remember(req);
-                let _ = engine.save(store_path);
-                ("200 OK", json!(outcome))
-            }
+            Ok(req) => persist(engine, store_path, |engine| json!(engine.remember(req))),
             Err(e) => ("400 Bad Request", json!({ "error": e.to_string() })),
         },
         ("POST", "/recall") => match serde_json::from_slice::<Value>(&body) {
@@ -97,17 +93,19 @@ fn handle_conn(
                 let q = v.get("query").and_then(|x| x.as_str()).unwrap_or("");
                 let ns = v.get("namespace").and_then(|x| x.as_str());
                 let top_k = v.get("top_k").and_then(|x| x.as_u64()).unwrap_or(5) as usize;
-                let hits = engine.recall(q, ns, top_k, false);
-                let _ = engine.save(store_path);
-                ("200 OK", json!({ "matches": hits }))
+                persist(
+                    engine,
+                    store_path,
+                    |engine| json!({ "matches": engine.recall(q, ns, top_k, false) }),
+                )
             }
             Err(e) => ("400 Bad Request", json!({ "error": e.to_string() })),
         },
-        ("POST", "/consolidate") => {
-            let promoted = engine.consolidate(3);
-            let _ = engine.save(store_path);
-            ("200 OK", json!({ "promoted_to_ltm": promoted }))
-        }
+        ("POST", "/consolidate") => persist(
+            engine,
+            store_path,
+            |engine| json!({ "promoted_to_ltm": engine.consolidate(3) }),
+        ),
         _ => ("404 Not Found", json!({ "error": "Not found" })),
     };
 
@@ -118,4 +116,42 @@ fn handle_conn(
         payload.len()
     )?;
     stream.flush()
+}
+
+fn persist(
+    engine: &mut ContinuousMemoryEngine,
+    path: &Path,
+    mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> Value,
+) -> (&'static str, Value) {
+    match crate::mutate_and_save(engine, path, mutate) {
+        Ok(payload) => ("200 OK", payload),
+        Err(err) => (
+            "500 Internal Server Error",
+            json!({ "error": format!("Failed to save memory store: {err}") }),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_persistence_returns_http_error() {
+        let parent = std::env::temp_dir().join(format!("cmm-http-file-{}", std::process::id()));
+        std::fs::write(&parent, "not a directory").unwrap();
+        let mut engine = ContinuousMemoryEngine::default_agent();
+        let (status, response) = persist(
+            &mut engine,
+            &parent.join("memory.json"),
+            |engine| json!({"matches": engine.recall("test", None, 1, false)}),
+        );
+        std::fs::remove_file(parent).unwrap();
+        assert_eq!(status, "500 Internal Server Error");
+        assert!(response["error"]
+            .as_str()
+            .unwrap()
+            .contains("Failed to save"));
+        assert_eq!(engine.total_recalls, 0);
+    }
 }

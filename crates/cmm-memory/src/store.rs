@@ -362,7 +362,8 @@ impl ContinuousMemoryEngine {
         };
         let emb_dim = self.cell.cfg.input_dim;
         let sync_dim = self.cell.cfg.sync_pairs;
-        let had_index = self.index.indexed_len == self.records.len() && self.index.emb_dim == emb_dim;
+        let had_index =
+            self.index.indexed_len == self.records.len() && self.index.emb_dim == emb_dim;
         self.records.push(rec);
         if had_index {
             if let Some(last) = self.records.last() {
@@ -658,7 +659,12 @@ mod tests {
         });
         assert_eq!(o2.superseded_ids, vec![o1.id]);
 
-        let hits = eng.recall("which package manager should I use?", Some("myapp"), 3, false);
+        let hits = eng.recall(
+            "which package manager should I use?",
+            Some("myapp"),
+            3,
+            false,
+        );
         assert_eq!(hits.len(), 1);
         assert!(hits[0].content.contains("bun"));
     }

@@ -331,7 +331,14 @@ fn mean_std(vals: &[f64]) -> (f64, f64) {
 
 /// Suite 1A: Delayed Recall across increasing distractor horizons (tests STM vs LTM separation).
 fn eval_delayed_recall() -> Vec<DelayedRecallPoint> {
-    let archs = ["LSTM", "CTM", "CMM-STM", "CMM", "Plastic-CTM", "Plastic-CMM"];
+    let archs = [
+        "LSTM",
+        "CTM",
+        "CMM-STM",
+        "CMM",
+        "Plastic-CTM",
+        "Plastic-CMM",
+    ];
     let horizons = [8usize, 16, 32, 48];
     let num_classes = 8usize;
     let seeds = [101u64, 202, 303];
@@ -416,7 +423,14 @@ fn eval_delayed_recall() -> Vec<DelayedRecallPoint> {
 
 /// Suite 1B: Few-Shot In-Context Linear Regression (K=10 and K=20, 12-D inputs -> scalar).
 fn eval_few_shot_regression() -> Vec<FewShotPoint> {
-    let archs = ["LSTM", "CTM", "CMM-STM", "CMM", "Plastic-CTM", "Plastic-CMM"];
+    let archs = [
+        "LSTM",
+        "CTM",
+        "CMM-STM",
+        "CMM",
+        "Plastic-CTM",
+        "Plastic-CMM",
+    ];
     let ks = [10usize, 20];
     let seeds = [11u64, 22, 33];
     let x_dim = 8usize;
@@ -461,7 +475,11 @@ fn eval_few_shot_regression() -> Vec<FewShotPoint> {
                 for _ in 0..140 {
                     let (seq, lbl) = make_ep(&mut rng);
                     x_tr.push(extract_features(arch, &cfg, &seq, true));
-                    y_tr.push(if lbl == 1 { vec![1.0, 0.0] } else { vec![0.0, 1.0] });
+                    y_tr.push(if lbl == 1 {
+                        vec![1.0, 0.0]
+                    } else {
+                        vec![0.0, 1.0]
+                    });
                 }
                 let mut x_te = Vec::new();
                 let mut y_te = Vec::new();
@@ -713,9 +731,27 @@ fn eval_agent_memory_bench() -> Vec<AgentBenchRow> {
 
     // Later updates that SUPERSEDE earlier facts in "webapp"
     let updated_facts = vec![
-        Fact { ns: "webapp", kind: MemoryKind::Preference, key: Some("pkg_mgr"), text: "Migrated webapp package manager from npm to bun for 5x faster installs", imp: 0.95 },
-        Fact { ns: "webapp", kind: MemoryKind::Decision, key: Some("db_engine"), text: "Upgraded primary database from PostgreSQL 15 to PostgreSQL 17 with pgvector", imp: 0.95 },
-        Fact { ns: "webapp", kind: MemoryKind::Decision, key: Some("api_proto"), text: "Replaced internal REST JSON with gRPC tonic protobufs for low-latency RPC", imp: 0.95 },
+        Fact {
+            ns: "webapp",
+            kind: MemoryKind::Preference,
+            key: Some("pkg_mgr"),
+            text: "Migrated webapp package manager from npm to bun for 5x faster installs",
+            imp: 0.95,
+        },
+        Fact {
+            ns: "webapp",
+            kind: MemoryKind::Decision,
+            key: Some("db_engine"),
+            text: "Upgraded primary database from PostgreSQL 15 to PostgreSQL 17 with pgvector",
+            imp: 0.95,
+        },
+        Fact {
+            ns: "webapp",
+            kind: MemoryKind::Decision,
+            key: Some("api_proto"),
+            text: "Replaced internal REST JSON with gRPC tonic protobufs for low-latency RPC",
+            imp: 0.95,
+        },
     ];
 
     let distractors = [
@@ -739,16 +775,86 @@ fn eval_agent_memory_bench() -> Vec<AgentBenchRow> {
     }
 
     let queries = vec![
-        QueryCase { query: "which package manager should I run in webapp?", ns: "webapp", must_contain: "bun", must_not_contain: Some("Use npm"), is_contradiction: true, is_isolation: false },
-        QueryCase { query: "what PostgreSQL version is our primary database?", ns: "webapp", must_contain: "PostgreSQL 17", must_not_contain: Some("PostgreSQL 15 hosted"), is_contradiction: true, is_isolation: false },
-        QueryCase { query: "how do internal microservices communicate?", ns: "webapp", must_contain: "gRPC tonic", must_not_contain: Some("REST JSON over HTTP/1.1"), is_contradiction: true, is_isolation: false },
-        QueryCase { query: "how did we fix ECONNRESET in vite proxy?", ns: "webapp", must_contain: "changeOrigin", must_not_contain: None, is_contradiction: false, is_isolation: false },
-        QueryCase { query: "where is the JWT authentication middleware located?", ns: "webapp", must_contain: "jwtGuard.ts", must_not_contain: None, is_contradiction: false, is_isolation: false },
-        QueryCase { query: "how did we fix the rust musl openssl build error?", ns: "webapp", must_contain: "rustls-tls", must_not_contain: None, is_contradiction: false, is_isolation: false },
-        QueryCase { query: "what Redis key prefix does the rate limiter use?", ns: "webapp", must_contain: "rl:v2:tenant", must_not_contain: None, is_contradiction: false, is_isolation: false },
-        QueryCase { query: "what git commit style convention should I follow?", ns: "webapp", must_contain: "conventional commits", must_not_contain: None, is_contradiction: false, is_isolation: true },
-        QueryCase { query: "which package manager does the mobile app use?", ns: "mobile", must_contain: "yarn berry", must_not_contain: Some("bun"), is_contradiction: false, is_isolation: true },
-        QueryCase { query: "where are push notifications handled in mobile?", ns: "mobile", must_contain: "PushHandler.kt", must_not_contain: None, is_contradiction: false, is_isolation: true },
+        QueryCase {
+            query: "which package manager should I run in webapp?",
+            ns: "webapp",
+            must_contain: "bun",
+            must_not_contain: Some("Use npm"),
+            is_contradiction: true,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "what PostgreSQL version is our primary database?",
+            ns: "webapp",
+            must_contain: "PostgreSQL 17",
+            must_not_contain: Some("PostgreSQL 15 hosted"),
+            is_contradiction: true,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "how do internal microservices communicate?",
+            ns: "webapp",
+            must_contain: "gRPC tonic",
+            must_not_contain: Some("REST JSON over HTTP/1.1"),
+            is_contradiction: true,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "how did we fix ECONNRESET in vite proxy?",
+            ns: "webapp",
+            must_contain: "changeOrigin",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "where is the JWT authentication middleware located?",
+            ns: "webapp",
+            must_contain: "jwtGuard.ts",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "how did we fix the rust musl openssl build error?",
+            ns: "webapp",
+            must_contain: "rustls-tls",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "what Redis key prefix does the rate limiter use?",
+            ns: "webapp",
+            must_contain: "rl:v2:tenant",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: false,
+        },
+        QueryCase {
+            query: "what git commit style convention should I follow?",
+            ns: "webapp",
+            must_contain: "conventional commits",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: true,
+        },
+        QueryCase {
+            query: "which package manager does the mobile app use?",
+            ns: "mobile",
+            must_contain: "yarn berry",
+            must_not_contain: Some("bun"),
+            is_contradiction: false,
+            is_isolation: true,
+        },
+        QueryCase {
+            query: "where are push notifications handled in mobile?",
+            ns: "mobile",
+            must_contain: "PushHandler.kt",
+            must_not_contain: None,
+            is_contradiction: false,
+            is_isolation: true,
+        },
     ];
 
     // Build chronological stream: initial facts -> 40 distractors -> updated facts -> 40 distractors
@@ -757,13 +863,25 @@ fn eval_agent_memory_bench() -> Vec<AgentBenchRow> {
         stream.push((f.ns, f.kind.clone(), f.key, f.text.to_string(), f.imp));
     }
     for i in 0..40 {
-        stream.push(("webapp", MemoryKind::Episode, None, format!("Turn {}: {}", i + 1, distractors[i % distractors.len()]), 0.2));
+        stream.push((
+            "webapp",
+            MemoryKind::Episode,
+            None,
+            format!("Turn {}: {}", i + 1, distractors[i % distractors.len()]),
+            0.2,
+        ));
     }
     for f in &updated_facts {
         stream.push((f.ns, f.kind.clone(), f.key, f.text.to_string(), f.imp));
     }
     for i in 40..80 {
-        stream.push(("webapp", MemoryKind::Episode, None, format!("Turn {}: {}", i + 1, distractors[i % distractors.len()]), 0.2));
+        stream.push((
+            "webapp",
+            MemoryKind::Episode,
+            None,
+            format!("Turn {}: {}", i + 1, distractors[i % distractors.len()]),
+            0.2,
+        ));
     }
 
     // 1. Evaluate Plastic-CMM (cmm-rs)
@@ -780,61 +898,62 @@ fn eval_agent_memory_bench() -> Vec<AgentBenchRow> {
     }
     cmm_eng.consolidate(3);
 
-    let eval_system = |name: &str, mut query_fn: Box<dyn FnMut(&str, &str) -> Vec<String>>| -> AgentBenchRow {
-        let mut r1 = 0.0;
-        let mut r3 = 0.0;
-        let mut mrr = 0.0;
-        let mut contra_ok = 0.0f64;
-        let mut contra_tot = 0.0f64;
-        let mut iso_ok = 0.0f64;
-        let mut iso_tot = 0.0f64;
+    let eval_system =
+        |name: &str, mut query_fn: Box<dyn FnMut(&str, &str) -> Vec<String>>| -> AgentBenchRow {
+            let mut r1 = 0.0;
+            let mut r3 = 0.0;
+            let mut mrr = 0.0;
+            let mut contra_ok = 0.0f64;
+            let mut contra_tot = 0.0f64;
+            let mut iso_ok = 0.0f64;
+            let mut iso_tot = 0.0f64;
 
-        let t0 = Instant::now();
-        for q in &queries {
-            let hits = query_fn(q.query, q.ns);
-            let rank = hits.iter().position(|h| h.contains(q.must_contain));
-            if rank == Some(0) {
-                r1 += 1.0;
-            }
-            if rank.map_or(false, |r| r < 3) {
-                r3 += 1.0;
-            }
-            if let Some(r) = rank {
-                mrr += 1.0 / (r + 1) as f64;
-            }
-            if q.is_contradiction {
-                contra_tot += 1.0;
-                let top_ok = hits.first().map_or(false, |h| {
-                    h.contains(q.must_contain)
-                        && q.must_not_contain.map_or(true, |bad| !h.contains(bad))
-                });
-                if top_ok {
-                    contra_ok += 1.0;
+            let t0 = Instant::now();
+            for q in &queries {
+                let hits = query_fn(q.query, q.ns);
+                let rank = hits.iter().position(|h| h.contains(q.must_contain));
+                if rank == Some(0) {
+                    r1 += 1.0;
+                }
+                if rank.map_or(false, |r| r < 3) {
+                    r3 += 1.0;
+                }
+                if let Some(r) = rank {
+                    mrr += 1.0 / (r + 1) as f64;
+                }
+                if q.is_contradiction {
+                    contra_tot += 1.0;
+                    let top_ok = hits.first().map_or(false, |h| {
+                        h.contains(q.must_contain)
+                            && q.must_not_contain.map_or(true, |bad| !h.contains(bad))
+                    });
+                    if top_ok {
+                        contra_ok += 1.0;
+                    }
+                }
+                if q.is_isolation {
+                    iso_tot += 1.0;
+                    let top_ok = hits.first().map_or(false, |h| {
+                        h.contains(q.must_contain)
+                            && q.must_not_contain.map_or(true, |bad| !h.contains(bad))
+                    });
+                    if top_ok {
+                        iso_ok += 1.0;
+                    }
                 }
             }
-            if q.is_isolation {
-                iso_tot += 1.0;
-                let top_ok = hits.first().map_or(false, |h| {
-                    h.contains(q.must_contain)
-                        && q.must_not_contain.map_or(true, |bad| !h.contains(bad))
-                });
-                if top_ok {
-                    iso_ok += 1.0;
-                }
+            let elapsed_us = t0.elapsed().as_secs_f64() * 1e6 / queries.len() as f64;
+            let n = queries.len() as f64;
+            AgentBenchRow {
+                system: name.to_string(),
+                recall_at_1: 100.0 * r1 / n,
+                recall_at_3: 100.0 * r3 / n,
+                mrr: mrr / n,
+                contradiction_acc: 100.0 * contra_ok / contra_tot.max(1.0),
+                namespace_isolation: 100.0 * iso_ok / iso_tot.max(1.0),
+                avg_recall_us: elapsed_us,
             }
-        }
-        let elapsed_us = t0.elapsed().as_secs_f64() * 1e6 / queries.len() as f64;
-        let n = queries.len() as f64;
-        AgentBenchRow {
-            system: name.to_string(),
-            recall_at_1: 100.0 * r1 / n,
-            recall_at_3: 100.0 * r3 / n,
-            mrr: mrr / n,
-            contradiction_acc: 100.0 * contra_ok / contra_tot.max(1.0),
-            namespace_isolation: 100.0 * iso_ok / iso_tot.max(1.0),
-            avg_recall_us: elapsed_us,
-        }
-    };
+        };
 
     let embedder = LocalHybridEmbedder::new(64);
     let stream_embs: Vec<(String, Vec<f32>)> = stream
@@ -992,9 +1111,26 @@ fn eval_engine_latency() -> Vec<EngineLatencyRow> {
     let mut rows = Vec::new();
 
     let domains = [
-        "auth", "billing", "cache", "search", "queue", "storage", "metrics", "gateway", "router",
-        "scheduler", "indexer", "parser", "compiler", "runtime", "network", "crypto", "telemetry",
-        "webhook", "session", "worker",
+        "auth",
+        "billing",
+        "cache",
+        "search",
+        "queue",
+        "storage",
+        "metrics",
+        "gateway",
+        "router",
+        "scheduler",
+        "indexer",
+        "parser",
+        "compiler",
+        "runtime",
+        "network",
+        "crypto",
+        "telemetry",
+        "webhook",
+        "session",
+        "worker",
     ];
     for &n in &sizes {
         let mut eng = ContinuousMemoryEngine::default_agent();

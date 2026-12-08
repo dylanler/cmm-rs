@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dylanler/cmm-rs",
+  "title": "Continuous Memory Machine",
+  "description": "Local persistent memory for AI coding agents, with tools to remember and recall project context.",
+  "repository": {
+    "url": "https://github.com/dylanler/cmm-rs",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "cargo",
+      "registryBaseUrl": "https://crates.io",
+      "identifier": "cmm-cli",
+      "version": "0.1.0",
+      "runtimeHint": "cmm",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "valueHint": "subcommand",
+          "value": "serve",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}
