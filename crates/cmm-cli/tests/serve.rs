@@ -75,7 +75,7 @@ fn windows_defaults_to_legacy_store_only_when_profile_store_is_missing() {
     std::fs::write(&preferred, "").unwrap();
     let preferred_output = init();
     std::fs::remove_dir_all(&root).unwrap();
-    assert!(legacy_output
-        .contains(&serde_json::to_string(&legacy.strip_prefix(&root).unwrap()).unwrap()));
+    assert!(legacy.is_absolute());
+    assert!(legacy_output.contains(&serde_json::to_string(&legacy).unwrap()));
     assert!(preferred_output.contains(&serde_json::to_string(&preferred).unwrap()));
 }

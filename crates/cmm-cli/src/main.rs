@@ -107,7 +107,7 @@ fn default_store_path() -> PathBuf {
         let preferred = store_in(std::env::var_os("USERPROFILE"));
         let legacy = store_in(home);
         if !preferred.exists() && legacy.is_file() {
-            return legacy;
+            return std::path::absolute(&legacy).unwrap_or(legacy);
         }
         return preferred;
     }
