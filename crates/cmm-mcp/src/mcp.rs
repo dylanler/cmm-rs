@@ -131,9 +131,11 @@ impl McpServer {
         })
     }
 
-    fn persist(&self) -> Result<(), (i32, String)> {
-        self.engine
-            .save(&self.store_path)
+    fn persist<T>(
+        &mut self,
+        mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> T,
+    ) -> Result<T, (i32, String)> {
+        crate::mutate_and_save(&mut self.engine, &self.store_path, mutate)
             .map_err(|err| (-32603, format!("Failed to save memory store: {err}")))
     }
 
@@ -174,15 +176,15 @@ impl McpServer {
                     .map(|f| f as f32)
                     .unwrap_or(0.65);
 
-                let outcome = self.engine.remember(RememberRequest {
+                let request = RememberRequest {
                     content,
                     namespace,
                     kind,
                     key,
                     tags,
                     importance,
-                });
-                self.persist()?;
+                };
+                let outcome = self.persist(|engine| engine.remember(request))?;
                 Ok(tool_json_result(&outcome))
             }
             "memory_recall" => {
@@ -198,15 +200,12 @@ impl McpServer {
                     .unwrap_or(false);
 
                 let matches = self
-                    .engine
-                    .recall(query, namespace, top_k, include_superseded);
-                self.persist()?;
+                    .persist(|engine| engine.recall(query, namespace, top_k, include_superseded))?;
                 Ok(tool_json_result(&matches))
             }
             "memory_consolidate" => {
                 let ticks = args.get("ticks").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
-                let promoted = self.engine.consolidate(ticks);
-                self.persist()?;
+                let promoted = self.persist(|engine| engine.consolidate(ticks))?;
                 Ok(tool_json_result(&json!({
                     "promoted_to_ltm": promoted,
                     "telemetry": self.engine.last_telemetry
@@ -247,8 +246,7 @@ impl McpServer {
                     .get("id")
                     .and_then(|v| v.as_str())
                     .ok_or((-32602, "Missing required argument: id".to_string()))?;
-                let removed = self.engine.forget(id);
-                self.persist()?;
+                let removed = self.persist(|engine| engine.forget(id))?;
                 Ok(tool_json_result(&json!({ "id": id, "removed": removed })))
             }
             "memory_reset" => {
@@ -256,8 +254,7 @@ impl McpServer {
                     .get("clear_records")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                self.engine.reset(clear_records);
-                self.persist()?;
+                self.persist(|engine| engine.reset(clear_records))?;
                 Ok(tool_json_result(
                     &json!({ "reset": true, "clear_records": clear_records }),
                 ))
@@ -413,6 +410,27 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         assert_eq!(response["error"]["code"], -32603);
         assert!(response.get("result").is_none());
+    }
+
+    #[test]
+    fn failed_reset_keeps_live_state() {
+        let path = std::env::temp_dir().join(format!("cmm-mcp-reset-{}", std::process::id()));
+        std::fs::write(&path, "not a directory").unwrap();
+        let mut srv = McpServer::open(path.join("memory.json")).unwrap();
+        srv.engine
+            .remember(serde_json::from_value(json!({"content": "keep me"})).unwrap());
+        let before = serde_json::to_value(&srv.engine).unwrap();
+        let reply = srv
+            .handle_request(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "memory_reset", "arguments": {"clear_records": true}}
+            }))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(reply.get("error").is_some());
+        assert_eq!(serde_json::to_value(&srv.engine).unwrap(), before);
     }
 
     #[test]

@@ -85,10 +85,7 @@ fn handle_conn(
         ("GET", "/health") => ("200 OK", json!({ "status": "ok", "engine": "cmm-rs" })),
         ("GET", "/telemetry") => ("200 OK", json!(engine.stats())),
         ("POST", "/remember") => match serde_json::from_slice::<RememberRequest>(&body) {
-            Ok(req) => {
-                let outcome = engine.remember(req);
-                persist(engine, store_path, json!(outcome))
-            }
+            Ok(req) => persist(engine, store_path, |engine| json!(engine.remember(req))),
             Err(e) => ("400 Bad Request", json!({ "error": e.to_string() })),
         },
         ("POST", "/recall") => match serde_json::from_slice::<Value>(&body) {
@@ -96,15 +93,19 @@ fn handle_conn(
                 let q = v.get("query").and_then(|x| x.as_str()).unwrap_or("");
                 let ns = v.get("namespace").and_then(|x| x.as_str());
                 let top_k = v.get("top_k").and_then(|x| x.as_u64()).unwrap_or(5) as usize;
-                let hits = engine.recall(q, ns, top_k, false);
-                persist(engine, store_path, json!({ "matches": hits }))
+                persist(
+                    engine,
+                    store_path,
+                    |engine| json!({ "matches": engine.recall(q, ns, top_k, false) }),
+                )
             }
             Err(e) => ("400 Bad Request", json!({ "error": e.to_string() })),
         },
-        ("POST", "/consolidate") => {
-            let promoted = engine.consolidate(3);
-            persist(engine, store_path, json!({ "promoted_to_ltm": promoted }))
-        }
+        ("POST", "/consolidate") => persist(
+            engine,
+            store_path,
+            |engine| json!({ "promoted_to_ltm": engine.consolidate(3) }),
+        ),
         _ => ("404 Not Found", json!({ "error": "Not found" })),
     };
 
@@ -117,9 +118,13 @@ fn handle_conn(
     stream.flush()
 }
 
-fn persist(engine: &ContinuousMemoryEngine, path: &Path, payload: Value) -> (&'static str, Value) {
-    match engine.save(path) {
-        Ok(()) => ("200 OK", payload),
+fn persist(
+    engine: &mut ContinuousMemoryEngine,
+    path: &Path,
+    mutate: impl FnOnce(&mut ContinuousMemoryEngine) -> Value,
+) -> (&'static str, Value) {
+    match crate::mutate_and_save(engine, path, mutate) {
+        Ok(payload) => ("200 OK", payload),
         Err(err) => (
             "500 Internal Server Error",
             json!({ "error": format!("Failed to save memory store: {err}") }),
@@ -135,10 +140,11 @@ mod tests {
     fn failed_persistence_returns_http_error() {
         let parent = std::env::temp_dir().join(format!("cmm-http-file-{}", std::process::id()));
         std::fs::write(&parent, "not a directory").unwrap();
+        let mut engine = ContinuousMemoryEngine::default_agent();
         let (status, response) = persist(
-            &ContinuousMemoryEngine::default_agent(),
+            &mut engine,
             &parent.join("memory.json"),
-            json!({"ok": true}),
+            |engine| json!({"matches": engine.recall("test", None, 1, false)}),
         );
         std::fs::remove_file(parent).unwrap();
         assert_eq!(status, "500 Internal Server Error");
@@ -146,5 +152,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Failed to save"));
+        assert_eq!(engine.total_recalls, 0);
     }
 }
