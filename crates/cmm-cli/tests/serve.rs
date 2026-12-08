@@ -49,3 +49,33 @@ fn init_uses_platform_home_for_user_config_and_store() {
     let store = home.join(".cmm-rs").join("memory.json");
     assert!(stdout.contains(&serde_json::to_string(&store).unwrap()));
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_defaults_to_legacy_store_only_when_profile_store_is_missing() {
+    let root = std::env::temp_dir().join(format!("cmm-legacy-home-{}", std::process::id()));
+    let home = root.join("profile");
+    let legacy = root.join(".cmm-rs").join("memory.json");
+    let preferred = home.join(".cmm-rs").join("memory.json");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(preferred.parent().unwrap()).unwrap();
+    std::fs::write(&legacy, "").unwrap();
+    let init = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_cmm"))
+            .current_dir(&root)
+            .env_remove("HOME")
+            .env("USERPROFILE", &home)
+            .args(["init", "cursor"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let legacy_output = init();
+    std::fs::write(&preferred, "").unwrap();
+    let preferred_output = init();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(legacy_output
+        .contains(&serde_json::to_string(&legacy.strip_prefix(&root).unwrap()).unwrap()));
+    assert!(preferred_output.contains(&serde_json::to_string(&preferred).unwrap()));
+}

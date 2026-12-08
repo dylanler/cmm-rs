@@ -95,12 +95,23 @@ fn default_device() -> String {
 }
 
 fn default_store_path() -> PathBuf {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".cmm-rs")
-        .join("memory.json")
+    let store_in = |home: Option<std::ffi::OsString>| {
+        home.filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".cmm-rs")
+            .join("memory.json")
+    };
+    let home = std::env::var_os("HOME");
+    if cfg!(windows) {
+        let preferred = store_in(std::env::var_os("USERPROFILE"));
+        let legacy = store_in(home);
+        if !preferred.exists() && legacy.is_file() {
+            return legacy;
+        }
+        return preferred;
+    }
+    store_in(home)
 }
 
 fn main() {
