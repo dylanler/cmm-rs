@@ -5,6 +5,8 @@
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg)](#license)
 [![MCP](https://img.shields.io/badge/MCP-2024--11--05-green.svg)](#plug-and-play-harness-setup)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-dylanler-cmm-rs-89d0e949/badge.svg)](https://www.tensorblock.co/mcp/servers/github-dylanler-cmm-rs-89d0e949)
+
 
 ---
 
